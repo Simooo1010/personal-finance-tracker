@@ -1,230 +1,152 @@
 'use client'
 
-import { useState, useMemo } from 'react'
-import { useRouter } from 'next/navigation'
-import { ArrowUpRight, ArrowDownRight, History } from 'lucide-react'
-import Money from '@/components/Money'
-import ThemeToggle from '@/components/ThemeToggle'
-import Liquid from '@/components/Liquid'
-import { SparkleIcon } from '@/components/SparkleIcon'
+import { useMemo, useState, type CSSProperties } from 'react'
+import Link from 'next/link'
+import { ArrowDown, ArrowLeftRight, ArrowUp, ChevronRight, History, LogOut, Menu, Wallet } from 'lucide-react'
 import { useAi } from '@/components/AiContext'
+import Liquid from '@/components/Liquid'
+import ListSkeleton from '@/components/ListSkeleton'
+import Money from '@/components/Money'
+import { MovementRow } from '@/components/MovementRow'
+import { useOperation } from '@/components/OperationContext'
+import Sheet from '@/components/Sheet'
+import { SparkleIcon } from '@/components/SparkleIcon'
+import ThemeToggle from '@/components/ThemeToggle'
+import { useTransactions } from '@/components/TransactionsContext'
+import { useWallets } from '@/components/WalletContext'
+import { MiniTank, largestBalance } from '@/components/WalletTank'
+import { fmt, shortDay } from '@/lib/format'
 import { clampLevel, computeLevelRatio } from '@/lib/level'
 import { getTransactionEffect, getWalletBalances, parseTransaction } from '@/lib/transactions'
-import { useWallets } from '@/components/WalletContext'
-import { useTransactions } from '@/components/TransactionsContext'
-import { useTransactionSheet } from '@/components/TransactionSheetContext'
-
-const fmt = (n: number) => n.toLocaleString('it-IT', { minimumFractionDigits: 2 })
+import { useSignOut } from '@/lib/useSignOut'
 
 export default function DashboardHome() {
-  const router = useRouter()
-  const { wallets, walletMap, defaultWallet } = useWallets()
-  const { transactions, loading } = useTransactions()
+  const { wallets, walletMap, walletSlugs, defaultWallet } = useWallets()
+  const { transactions, loading, error } = useTransactions()
   const { isAiEnabled } = useAi()
-  const { open: openSheet } = useTransactionSheet()
-  const [selectedWallet, setSelectedWallet] = useState<string | null>(null)
+  const openOperation = useOperation()
+  const signOut = useSignOut()
+  const [selected, setSelected] = useState<string | null>(null)
+  const [menuOpen, setMenuOpen] = useState(false)
 
-  const data = useMemo(() => {
-    const real = transactions.filter(t => !t.title.endsWith('-transfer]'))
-    const now = new Date()
-    const inMonth = (iso: string) => {
-      const d = new Date(iso)
-      return d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth()
-    }
-    const balances = getWalletBalances(transactions, wallets.map(w => w.slug), defaultWallet)
-    let total = 0
-    real.forEach(t => {
-      const e = getTransactionEffect(t, defaultWallet)
-      total += e.income - e.expense
-    })
-
-    let toRedeem = 0
-    let toPay = 0
-    let hasDebts = false
-    transactions.forEach(t => {
-      const parsed = parseTransaction(t, defaultWallet)
-      if (!parsed.isDebt || parsed.debtInfo === null || parsed.debtInfo.status !== 'active') return
-      hasDebts = true
-      if (parsed.debtInfo.type === 'to_me') toRedeem += Number(t.amount)
-      else toPay += Number(t.amount)
-    })
-
-    return { real, inMonth, balances, total, toRedeem, toPay, hasDebts }
-  }, [transactions, wallets, defaultWallet])
-
+  const real = useMemo(() => transactions.filter(t => !t.title.endsWith('-transfer]')), [transactions])
+  const empty = !loading && !error && real.length === 0
+  const balances = getWalletBalances(transactions, walletSlugs, defaultWallet)
+  const largest = largestBalance(balances, walletSlugs)
   const ratio = useMemo(() => computeLevelRatio(transactions, defaultWallet), [transactions, defaultWallet])
-  const level = clampLevel(ratio)
 
   // The selected wallet filters the balance, the month pills and the list.
-  const scoped = useMemo(
-    () => (selectedWallet ? data.real.filter(t => parseTransaction(t, defaultWallet).wallet === selectedWallet) : data.real),
-    [data.real, selectedWallet, defaultWallet],
-  )
-  const { monthIn, monthOut } = useMemo(() => {
-    let i = 0
-    let o = 0
-    scoped.filter(t => data.inMonth(t.created_at)).forEach(t => {
-      const e = getTransactionEffect(t, defaultWallet)
-      i += e.income
-      o += e.expense
-    })
-    return { monthIn: i, monthOut: o }
-  }, [scoped, data, defaultWallet])
+  const { scoped, total, monthIn, monthOut } = useMemo(() => {
+    const scoped = selected ? real.filter(t => parseTransaction(t, defaultWallet).wallet === selected) : real
+    const month = new Date().toLocaleDateString('en-CA').slice(0, 7)
+    const sums = { total: 0, monthIn: 0, monthOut: 0 }
+    for (const t of scoped) {
+      const { income, expense } = getTransactionEffect(t, defaultWallet)
+      sums.total += income - expense
+      if (new Date(t.created_at).toLocaleDateString('en-CA').startsWith(month)) {
+        sums.monthIn += income
+        sums.monthOut += expense
+      }
+    }
+    return { scoped, ...sums }
+  }, [real, selected, defaultWallet])
 
-  const balance = selectedWallet ? (data.balances[selectedWallet] ?? 0) : data.total
-  const recent = useMemo(() => scoped.slice(0, 8), [scoped])
-  const largest = Math.max(1, ...wallets.map(w => Math.max(0, data.balances[w.slug] ?? 0)))
-  const empty = !loading && data.real.length === 0
+  const debts = useMemo(() => {
+    const open = transactions.map(t => parseTransaction(t, defaultWallet)).filter(p => p.debtInfo?.status === 'active')
+    const sum = (type: string) => open.filter(p => p.debtInfo!.type === type).reduce((s, p) => s + Number(p.transaction.amount), 0)
+    return open.length > 0 ? { toReceive: sum('to_me'), toPay: sum('by_me') } : null
+  }, [transactions, defaultWallet])
+
+  // A wallet's own balance also counts its transfers.
+  const balance = selected ? balances[selected] ?? 0 : total
+  const digits = fmt(Math.abs(balance)).length + (balance < 0 ? 1 : 0)
+  // The surface never rises above the balance, whatever the screen height.
+  const water = `max(316px, calc(100dvh - 60px - ${Math.round(clampLevel(ratio) * 760)}px))`
 
   return (
-    <div className="relative z-10 space-y-8 py-4">
-      <Liquid level={level} variant="full" />
+    <div style={{ '--water': water } as CSSProperties} className="lg:grid lg:grid-cols-2 lg:gap-x-16">
+      <Liquid top="var(--water)" className="absolute inset-0 -z-10" bubbles />
 
-      <header className="flex items-center justify-between">
-        <span className="text-sm font-light uppercase tracking-[0.3em]">Finance</span>
-        <div className="flex items-center gap-2">
-          <ThemeToggle className="!p-0 w-11 h-11 flex items-center justify-center !bg-bg !border-outline" />
-          <button
-            onClick={() => router.push('/dashboard/log')}
-            className="w-11 h-11 flex items-center justify-center rounded-full bg-bg border border-outline text-fg cursor-pointer"
-            aria-label="Registro attività"
-            title="Registro attività"
-          >
-            <History className="w-5 h-5" strokeWidth={1.5} />
-          </button>
-          {isAiEnabled && (
-            <button
-              onClick={() => router.push('/dashboard/ai-chat')}
-              className="w-11 h-11 flex items-center justify-center rounded-full bg-bg border border-outline text-fg cursor-pointer"
-              aria-label="Assistente"
-              title="Assistente"
-            >
-              <SparkleIcon className="w-5 h-5" />
-            </button>
+      <div>
+        <div className="home-air">
+          <header className="flex items-center justify-between lg:hidden">
+            <span className="text-sm font-light uppercase tracking-[0.3em]">Finance</span>
+            <div className="flex gap-2">
+              <Link href="/dashboard/log" className="circle" aria-label="Registro attività"><History className="w-5 h-5" strokeWidth={1.5} /></Link>
+              {isAiEnabled && <Link href="/dashboard/ai-chat" className="circle" aria-label="Assistente"><SparkleIcon className="w-5 h-5" /></Link>}
+              <button type="button" className="circle" aria-label="Menu" onClick={() => setMenuOpen(true)}><Menu className="w-5 h-5" strokeWidth={1.5} /></button>
+            </div>
+          </header>
+
+          <h1 className="caps text-muted mt-7 lg:mt-0 truncate">{selected ? `Saldo · ${walletMap[selected] ?? selected}` : 'Saldo totale'}</h1>
+          <p className={`mt-3 leading-none tracking-[-0.03em] ${balance < 0 ? 'text-expense' : ''} ${
+            digits > 10 ? 'text-[34px]' : digits > 8 ? 'text-[42px]' : 'text-[clamp(44px,14.5vw,58px)]'}`}>
+            <Money amount={balance} euroScale={0.38} centsScale={0.52} />
+          </p>
+          {empty ? (
+            <div className="mt-6 space-y-4">
+              <p className="text-[15px] text-muted">Nessuna operazione registrata</p>
+              <button type="button" onClick={() => openOperation({ mode: 'new', kind: 'income' })} className="pill-main">Aggiungi la prima</button>
+            </div>
+          ) : <div className="flex flex-wrap gap-2 mt-5" aria-label="Questo mese" role="group">
+            <span className="pill !cursor-default !px-3.5 !font-light"><ArrowUp className="w-4 h-4 text-income" strokeWidth={2} aria-hidden="true" />Entrate <span className="amount text-income">+{fmt(monthIn)}</span></span>
+            <span className="pill !cursor-default !px-3.5 !font-light"><ArrowDown className="w-4 h-4 text-expense" strokeWidth={2} aria-hidden="true" />Uscite <span className="amount text-expense">−{fmt(monthOut)}</span></span>
+          </div>}
+        </div>
+
+        <div className="pt-8 space-y-5">
+          <p className="caps text-muted">
+            <span className="text-fg">Livello {ratio === null ? 'minimo' : `${Math.round(ratio * 100)}%`}</span>{ratio !== null && ' · del massimo a 90 giorni'}
+          </p>
+          {wallets.length > 0 && (
+            <div className="grid grid-cols-2 gap-3" role="group" aria-label="Filtra per portafoglio">
+              {wallets.map((w, i) => (
+                <MiniTank key={w.slug} name={w.name} amount={balances[w.slug] ?? 0} largest={largest} delay={i * 0.6}
+                  selected={selected === w.slug} onSelect={() => setSelected(selected === w.slug ? null : w.slug)} className="min-h-[84px]" />
+              ))}
+            </div>
+          )}
+          <Link href="/dashboard/wallets" className="pill w-full !justify-between">
+            <span className="flex items-center gap-2"><ArrowLeftRight className="w-4 h-4" strokeWidth={1.5} aria-hidden="true" /> Portafogli e spostamenti</span>
+            <ChevronRight className="w-4 h-4 text-muted" strokeWidth={1.5} aria-hidden="true" />
+          </Link>
+          {debts && (
+            <Link href="/dashboard/debts" className="grid grid-cols-2 gap-3" aria-label="Apri debiti">
+              {([['Da ricevere', debts.toReceive], ['Da pagare', debts.toPay]] as const).map(([label, value]) => (
+                <span key={label} className="tank p-4 min-w-0">
+                  <span className="text-[13px] text-muted block mb-1.5">{label}</span>
+                  <Money amount={value} intWeight={600} className="text-[clamp(13px,4vw,16px)] text-debt" />
+                </span>
+              ))}
+            </Link>
           )}
         </div>
-      </header>
+      </div>
 
-      <section className="space-y-4">
-        <span className="text-[11px] uppercase tracking-[0.25em] text-muted block">
-          {selectedWallet ? `Saldo · ${walletMap[selectedWallet] ?? selectedWallet}` : 'Saldo totale'}
-        </span>
-        <h1 className={`tracking-tight text-[40px] sm:text-[58px] leading-none ${balance < 0 ? 'text-expense' : 'text-fg'}`}>
-          <Money amount={balance} intWeight={700} centsWeight={200} euroScale={0.38} centsScale={0.52} />
-        </h1>
-        <div className="flex flex-wrap gap-2">
-          <span className="inline-flex items-center gap-1.5 min-h-11 px-4 rounded-full border border-outline text-income font-display text-xs font-medium whitespace-nowrap">
-            <ArrowUpRight className="w-4 h-4" strokeWidth={1.5} aria-hidden="true" />
-            <span className="font-sans font-light text-muted">Entrate</span> +{fmt(monthIn)}
-          </span>
-          <span className="inline-flex items-center gap-1.5 min-h-11 px-4 rounded-full border border-outline text-expense font-display text-xs font-medium whitespace-nowrap">
-            <ArrowDownRight className="w-4 h-4" strokeWidth={1.5} aria-hidden="true" />
-            <span className="font-sans font-light text-muted">Uscite</span> -{fmt(monthOut)}
-          </span>
+      {!empty && <section className="pt-9 lg:pt-0">
+        <div className="flex items-center justify-between min-h-11">
+          <h2 className="caps text-muted">Ultime operazioni</h2>
+          {real.length > 0 && <Link href="/dashboard/transactions" className="flex items-center min-h-11 text-[13px] font-semibold">Vedi tutte</Link>}
         </div>
-      </section>
-
-      <section className="space-y-6 pb-24">
-        <p className="text-[11px] uppercase tracking-[0.25em] text-muted">
-          Livello {ratio === null ? '—' : `${Math.round(ratio * 100)}%`} · del massimo a 90 giorni
-        </p>
-
-        {wallets.length > 0 && (
-          <div className="grid grid-cols-2 gap-3" role="group" aria-label="Portafogli">
-            {wallets.map((w, i) => {
-              const bal = data.balances[w.slug] ?? 0
-              const selected = selectedWallet === w.slug
-              return (
-                <button
-                  key={w.slug}
-                  type="button"
-                  aria-pressed={selected}
-                  onClick={() => setSelectedWallet(selected ? null : w.slug)}
-                  className={`tank-bob card flex items-stretch gap-3 p-4 min-h-[88px] text-left cursor-pointer !border-[1.5px] ${selected ? '!border-fg' : '!border-outline'}`}
-                  style={{ animationDelay: `${i * 0.6}s` }}
-                >
-                  <span className="w-2.5 rounded-full bg-elevated border border-outline relative overflow-hidden shrink-0" aria-hidden="true">
-                    <span
-                      className="gauge-fill absolute inset-x-0 bottom-0 bg-income"
-                      style={{ height: `${Math.round((Math.max(0, bal) / largest) * 100)}%` }}
-                    />
-                  </span>
-                  <span className="min-w-0 flex flex-col justify-between">
-                    <span className="text-xs text-muted truncate">{w.name}</span>
-                    <Money amount={bal} intWeight={600} centsWeight={200} euroScale={0.6} className="text-[15px] truncate" />
-                  </span>
-                </button>
-              )
-            })}
+        {loading ? <ListSkeleton rows={4} /> : scoped.length === 0 ? (
+          <p className="py-8 text-center text-[15px] text-muted">Nessuna operazione per questo portafoglio</p>
+        ) : (
+          <div className="rows">
+            {scoped.slice(0, 8).map(t => (
+              <MovementRow key={t.id} movement={t} walletMap={walletMap} defaultWallet={defaultWallet} when={shortDay(t.created_at)}
+                onOpen={() => openOperation({ mode: 'edit', movement: t })} />
+            ))}
           </div>
         )}
+      </section>}
 
-        {data.hasDebts && (
-          <button
-            type="button"
-            onClick={() => router.push('/dashboard/debts')}
-            className="card grid grid-cols-2 gap-4 p-5 w-full text-left cursor-pointer"
-            aria-label="Apri debiti"
-          >
-            <span>
-              <span className="text-[11px] uppercase tracking-[0.25em] text-muted block mb-1">Da ricevere</span>
-              <Money amount={data.toRedeem} intWeight={600} centsWeight={200} className="text-base text-debt" />
-            </span>
-            <span>
-              <span className="text-[11px] uppercase tracking-[0.25em] text-muted block mb-1">Da pagare</span>
-              <Money amount={data.toPay} intWeight={600} centsWeight={200} className="text-base text-debt" />
-            </span>
-          </button>
-        )}
-
-        <div>
-          <p className="text-[11px] uppercase tracking-[0.25em] text-muted pb-3">Ultime operazioni</p>
-          {loading ? (
-            <div className="space-y-px" aria-busy="true" aria-label="Caricamento">
-              {[0, 1, 2, 3].map(i => <div key={i} className="h-[52px] rounded-2xl bg-surface mb-2" />)}
-            </div>
-          ) : empty ? (
-            <div className="py-10 text-center space-y-4">
-              <p className="text-sm text-muted">Nessuna operazione registrata</p>
-              <button
-                type="button"
-                onClick={() => openSheet('income')}
-                className="min-h-11 px-6 rounded-full bg-fg text-bg font-bold text-sm cursor-pointer"
-              >
-                Aggiungi la prima
-              </button>
-            </div>
-          ) : recent.length === 0 ? (
-            <p className="py-8 text-center text-sm text-muted">Nessuna operazione per questo portafoglio</p>
-          ) : (
-            <ul className="divide-y divide-outline/60">
-              {recent.map(t => {
-                const parsed = parseTransaction(t, defaultWallet)
-                const walletLabel = walletMap[parsed.wallet] || parsed.wallet
-                const income = t.type === 'income'
-                return (
-                  <li key={t.id} className="flex items-center justify-between gap-3 min-h-[52px] py-2">
-                    <div className="flex items-center gap-3 min-w-0">
-                      <span className={`w-8 h-8 rounded-full flex items-center justify-center shrink-0 ${income ? 'text-income' : 'text-expense'}`}>
-                        {income ? <ArrowUpRight className="w-4 h-4" strokeWidth={1.5} /> : <ArrowDownRight className="w-4 h-4" strokeWidth={1.5} />}
-                      </span>
-                      <div className="min-w-0">
-                        <p className="text-[15px] font-light truncate">{parsed.cleanTitle}</p>
-                        <p className="text-xs text-muted truncate">
-                          {walletLabel} · {new Date(t.created_at).toLocaleDateString('it-IT', { day: 'numeric', month: 'short' })}
-                        </p>
-                      </div>
-                    </div>
-                    <span className={`font-display text-xs font-medium whitespace-nowrap tabular-nums ${income ? 'text-income' : 'text-expense'}`}>
-                      {income ? '+' : '-'}€{fmt(Number(t.amount))}
-                    </span>
-                  </li>
-                )
-              })}
-            </ul>
-          )}
+      <Sheet open={menuOpen} onClose={() => setMenuOpen(false)} title="Menu">
+        <div className="grid gap-2">
+          <Link href="/dashboard/wallets" className="pill !justify-start !min-h-[52px]"><Wallet className="w-5 h-5" strokeWidth={1.5} aria-hidden="true" /> Portafogli</Link>
+          <ThemeToggle className="pill !justify-start !min-h-[52px]" />
+          <button type="button" onClick={signOut} className="pill !justify-start !min-h-[52px]"><LogOut className="w-5 h-5" strokeWidth={1.5} aria-hidden="true" /> Esci</button>
         </div>
-      </section>
+      </Sheet>
     </div>
   )
 }

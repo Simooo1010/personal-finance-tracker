@@ -93,6 +93,7 @@ body {
   input, textarea, select, button {
     font-family: var(--font-bricolage);
   }
+  :focus-visible { outline: 2px solid var(--fg); outline-offset: 2px; }
   /* Every placeholder uses the muted token (readable in both themes), never the browser default */
   ::placeholder {
     color: var(--muted);
@@ -121,6 +122,46 @@ body {
   backdrop-filter: blur(16px);
   -webkit-backdrop-filter: blur(16px);
 }
+
+/* Livello building blocks: one definition per control, so every screen matches the spec */
+@layer components {
+  .caps { font-size: 11px; font-weight: 400; line-height: 1.4; text-transform: uppercase; letter-spacing: 0.25em; }
+  .page-title { font-size: 28px; font-weight: 800; line-height: 1.1; letter-spacing: -0.02em; }
+  .pill, .pill-main, .pill-danger {
+    display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+    min-height: 44px; padding: 0 16px; border-radius: 9999px; border: 1px solid var(--outline);
+    background: var(--bg); color: var(--fg); font-size: 13px; font-weight: 600; white-space: nowrap;
+    cursor: pointer; transition: background-color 0.2s, color 0.2s, border-color 0.2s;
+  }
+  .pill[aria-pressed="true"], .pill[aria-checked="true"], .pill-main { background: var(--fg); border-color: var(--fg); color: var(--bg); }
+  .pill-main { min-height: 52px; font-size: 15px; font-weight: 700; }
+  .pill-danger { background: var(--expense); border-color: var(--expense); color: var(--bg); font-weight: 700; }
+  .pill:disabled, .pill-main:disabled, .pill-danger:disabled { opacity: 0.4; cursor: default; }
+  .circle {
+    display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0;
+    width: 44px; height: 44px; border-radius: 9999px; border: 1px solid var(--outline);
+    background: var(--bg); color: var(--fg); cursor: pointer;
+  }
+  .field {
+    width: 100%; min-height: 52px; padding: 0 20px; border-radius: 9999px; border: 1px solid var(--outline);
+    background: var(--surface); color: var(--fg); font-size: 16px; font-weight: 300;
+  }
+  .field:focus-visible, .field:focus-within { outline: 2px solid var(--fg); outline-offset: 2px; }
+  /* Below open sheets, above the nav; higher while the bulk delete bar is there */
+  .toast-place { position: fixed; left: 0; right: 0; bottom: 112px; z-index: 45; }
+  @media (min-width: 1024px) { .toast-place { left: 240px; bottom: 56px; } }
+  body:has(.bulk-bar) .toast-place { bottom: 172px; }
+  .tank { background: var(--surface); border: 1.5px solid var(--outline); border-radius: 26px; }
+  .rows > * + * { border-top: 1px solid var(--outline); }
+  /* Home: everything above the surface. Its height follows the level, and the 16px is the page's own top padding */
+  .home-air { min-height: calc(var(--water) - max(env(safe-area-inset-top), 16px)); transition: min-height 1.2s cubic-bezier(0.2, 0.8, 0.2, 1); }
+  .money { font-family: var(--font-unbounded); font-size: 0.85em; font-weight: 500; white-space: nowrap; }
+  .amount { font-family: var(--font-unbounded); font-size: 12px; font-weight: 500; white-space: nowrap; font-variant-numeric: tabular-nums; }
+}
+.scrollbar-none { scrollbar-width: none; }
+
+/* Outgoing money in charts: hatched, so it never depends on colour alone */
+.hatched { background-color: var(--expense); background-image: repeating-linear-gradient(135deg, transparent 0 5px, color-mix(in srgb, var(--bg) 55%, transparent) 5px 7px); }
 
 /* Transitions */
 .t { transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1); }
@@ -152,6 +193,9 @@ body {
   -webkit-mask-image: none; mask-image: none; height: 0; background: none;
   border-top: 1.5px dashed var(--income); animation: none; top: 12px;
 }
+/* Same wave, tinted by the element's own colour: tanks and sheet edges */
+.wave-debt .liquid-wave-front { background: color-mix(in srgb, var(--debt) 20%, var(--surface)); }
+.wave-debt .liquid-wave-stroke { background: var(--debt); }
 .liquid-bubble {
   position: absolute; bottom: 24px; width: 10px; height: 10px; border-radius: 9999px;
   border: 1px solid var(--outline); opacity: 0;
@@ -159,7 +203,19 @@ body {
 }
 .liquid-top { transition: top 1.2s cubic-bezier(0.2, 0.8, 0.2, 1); }
 .tank-bob { animation: tank-bob 5s ease-in-out infinite; }
-.gauge-fill { transition: height 1.4s cubic-bezier(0.2, 0.8, 0.2, 1); }
+.gauge-fill { transition: height 1.4s cubic-bezier(0.2, 0.8, 0.2, 1); animation: gauge-rise 1.4s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+.bar-grow { transform-origin: bottom; animation: bar-grow 0.8s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+/* A saved movement: income drops into the liquid, spending lifts out and leaves to the right */
+.splash { position: absolute; left: 50%; width: 14px; height: 14px; border-radius: 9999px; }
+.splash-in { background: var(--income); animation: splash-in 0.9s cubic-bezier(0.5, 0, 0.9, 0.6) both; }
+.splash-out { background: var(--expense); animation: splash-out 1.1s cubic-bezier(0.3, 0.7, 0.2, 1) both; }
+.wait-bubble { width: 8px; height: 8px; border-radius: 9999px; border: 1.5px solid var(--fg); animation: wait-rise 1.4s ease-in-out infinite; }
+
+@keyframes gauge-rise { from { transform: translateY(60%); } to { transform: none; } }
+@keyframes bar-grow { from { transform: scaleY(0); } to { transform: none; } }
+@keyframes splash-in { from { transform: translateY(-220px); } 85% { opacity: 1; } to { transform: translateY(20px); opacity: 0; } }
+@keyframes splash-out { from { transform: translate(0, 10px); } to { transform: translate(60vw, -160px); } }
+@keyframes wait-rise { 0%, 100% { transform: translateY(4px); opacity: 0.4; } 50% { transform: translateY(-4px); opacity: 1; } }
 
 @keyframes liquid-drift { from { -webkit-mask-position-x: 0; mask-position-x: 0; } to { -webkit-mask-position-x: -195px; mask-position-x: -195px; } }
 @keyframes liquid-drift-r { from { -webkit-mask-position-x: -195px; mask-position-x: -195px; } to { -webkit-mask-position-x: 0; mask-position-x: 0; } }
@@ -170,7 +226,9 @@ body {
 @media (prefers-reduced-motion: reduce) {
   .liquid-wave-back, .liquid-wave-front, .liquid-wave-stroke, .liquid-bubble, .tank-bob { animation: none; }
   .liquid-bubble { display: none; }
-  .liquid-top, .gauge-fill { transition: none; }
+  .liquid-top, .gauge-fill, .home-air { transition: none; }
+  .gauge-fill, .bar-grow, .wait-bubble { animation: none; }
+  .splash { display: none; }
 }
 
 /* ── Flow diagram (Analisi) ───────────────────────────────── */
@@ -178,7 +236,7 @@ body {
 .flow-dash-kept { animation: flow-dash 1.4s linear infinite; }
 .flow-dash-spent { animation: flow-dash 1s linear infinite; }
 @keyframes flow-pour { from { clip-path: inset(0 0 100% 0); } to { clip-path: inset(0 0 0 0); } }
-@keyframes flow-dash { to { stroke-dashoffset: -16; } }
+@keyframes flow-dash { to { stroke-dashoffset: -36; } }
 @media (prefers-reduced-motion: reduce) {
   .flow-pour, .flow-dash-kept, .flow-dash-spent { animation: none; }
 }

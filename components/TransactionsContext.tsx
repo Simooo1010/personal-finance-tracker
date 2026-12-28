@@ -11,9 +11,8 @@ interface TransactionsContextType {
   /** The last load failed: `transactions` is what was loaded before, or empty. */
   error: boolean
   refetch: () => Promise<void>
-  upsertTransaction: (t: Transaction) => void
-  removeTransaction: (id: string) => void
-  removeTransactions: (ids: string[]) => void
+  /** Shows a saved change without a reload: takes `removed` out and puts `saved` in. */
+  applyRows: (removed: string[], saved: Transaction[]) => void
 }
 
 const TransactionsContext = createContext<TransactionsContextType>({
@@ -21,9 +20,7 @@ const TransactionsContext = createContext<TransactionsContextType>({
   loading: true,
   error: false,
   refetch: async () => {},
-  upsertTransaction: () => {},
-  removeTransaction: () => {},
-  removeTransactions: () => {},
+  applyRows: () => {},
 })
 
 export function TransactionsProvider({ children }: { children: ReactNode }) {
@@ -63,21 +60,10 @@ export function TransactionsProvider({ children }: { children: ReactNode }) {
     return () => window.removeEventListener('finance_db_changed', fetchTransactions)
   }, [fetchTransactions])
 
-  const upsertTransaction = useCallback((t: Transaction) => {
-    setTransactions(prev => {
-      const idx = prev.findIndex(x => x.id === t.id)
-      const next = idx === -1 ? [t, ...prev] : prev.map(x => x.id === t.id ? t : x)
-      return next.sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime())
-    })
-  }, [])
-
-  const removeTransaction = useCallback((id: string) => {
-    setTransactions(prev => prev.filter(t => t.id !== id))
-  }, [])
-
-  const removeTransactions = useCallback((ids: string[]) => {
-    const idSet = new Set(ids)
-    setTransactions(prev => prev.filter(t => !idSet.has(t.id)))
+  const applyRows = useCallback((removed: string[], saved: Transaction[]) => {
+    const replaced = new Set([...removed, ...saved.map(t => t.id)])
+    setTransactions(prev => [...saved, ...prev.filter(t => !replaced.has(t.id))]
+      .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime()))
   }, [])
 
   return (
@@ -86,9 +72,7 @@ export function TransactionsProvider({ children }: { children: ReactNode }) {
       loading,
       error,
       refetch: fetchTransactions,
-      upsertTransaction,
-      removeTransaction,
-      removeTransactions,
+      applyRows,
     }}>
       {children}
     </TransactionsContext.Provider>

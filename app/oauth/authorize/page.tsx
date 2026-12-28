@@ -2,8 +2,17 @@
 
 import { Suspense, useEffect, useState } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
-import { motion } from 'framer-motion'
+import { Check } from 'lucide-react'
+import FormError from '@/components/FormError'
 import { createClient } from '@/lib/supabaseClient'
+
+/** Everything the connector's tools can read (app/api/mcp/route.ts). Keep the two in step. */
+const PERMISSIONS = [
+  'Portafogli e saldi',
+  'Movimenti, spostamenti e debiti',
+  'Registro attività',
+  'Chat e memoria dell’assistente',
+]
 
 export default function OAuthAuthorizePage() {
   return (
@@ -18,6 +27,7 @@ function Consent() {
   const params = useSearchParams()
   const [status, setStatus] = useState<'checking' | 'ready' | 'submitting' | 'error'>('checking')
   const [error, setError] = useState('')
+  const [email, setEmail] = useState('')
 
   const clientId = params.get('client_id') || ''
   const redirectUri = params.get('redirect_uri') || ''
@@ -39,6 +49,7 @@ function Consent() {
         router.replace(`/login?next=${encodeURIComponent(next)}`)
         return
       }
+      setEmail(data.session.user.email ?? '')
       setStatus('ready')
     })
   }, [clientId, redirectUri, codeChallenge])
@@ -87,51 +98,41 @@ function Consent() {
     // leave as-is
   }
 
+  const submitting = status === 'submitting'
   return (
-    <div className="fixed inset-0 bg-bg flex flex-col items-center justify-center px-6">
-      <motion.div
-        initial={{ opacity: 0, y: -10 }}
-        animate={{ opacity: 1, y: 0 }}
-        className="w-full max-w-sm space-y-8 text-center"
-      >
-        <div className="space-y-1">
-          <h1 className="text-[10px] tracking-[0.4em] uppercase text-muted font-light">Finanze</h1>
-          <p className="text-[9px] tracking-widest uppercase text-muted">Autorizza accesso esterno</p>
-        </div>
+    // Neutral on purpose: no liquid on the screen where trust is decided.
+    <main className="min-h-dvh flex items-center justify-center px-6 py-10">
+      <div className="card !border-outline w-full max-w-sm p-6 space-y-6">
+        <header className="space-y-3">
+          <p className="text-sm font-light uppercase tracking-[0.3em]">Finance</p>
+          <h1 className="text-xl font-semibold leading-snug [overflow-wrap:anywhere]">
+            {status === 'error' ? 'Richiesta non valida' : <>{redirectHost} chiede di leggere i tuoi dati</>}
+          </h1>
+        </header>
 
-        {status === 'checking' && <p className="text-sm text-muted font-light">Verifica sessione...</p>}
+        {status === 'checking' && <p className="text-[15px] text-muted" role="status">Verifica della sessione…</p>}
 
-        {error && (
-          <p className="text-xs text-expense font-light" role="alert">{error}</p>
+        {(status === 'ready' || submitting) && (
+          <ul className="rows">
+            {PERMISSIONS.map(permission => (
+              <li key={permission} className="flex items-center gap-3 min-h-[52px] text-[15px]">
+                <Check className="w-4 h-4 text-income shrink-0" strokeWidth={2} aria-hidden="true" /> {permission}
+              </li>
+            ))}
+          </ul>
         )}
+        <FormError message={error || null} />
 
-        {(status === 'ready' || status === 'submitting') && (
+        {(status === 'ready' || submitting) && (
           <>
-            <p className="text-sm text-fg font-light leading-relaxed">
-              <span className="font-medium">{redirectHost}</span> richiede accesso in <strong>sola lettura</strong> ai
-              tuoi dati finanziari (portafogli, saldi, transazioni). Nessuna modifica potrà essere effettuata.
-            </p>
-            <div className="flex flex-col gap-3">
-              <motion.button
-                whileTap={{ scale: 0.97 }}
-                disabled={status === 'submitting'}
-                onClick={() => handleDecision(true)}
-                className="w-full py-3 bg-fg text-bg rounded-full text-xs tracking-wider uppercase font-medium hover:opacity-90 t disabled:opacity-40 cursor-pointer"
-              >
-                Consenti
-              </motion.button>
-              <button
-                disabled={status === 'submitting'}
-                onClick={() => handleDecision(false)}
-                className="w-full py-3 rounded-full text-xs tracking-wider uppercase font-medium text-muted hover:text-fg t disabled:opacity-40 cursor-pointer"
-              >
-                Nega
-              </button>
+            <p className="text-[13px] text-muted">Solo lettura: non potrà modificare nulla. {email && <>Account: <span className="text-fg font-medium [overflow-wrap:anywhere]">{email}</span></>}</p>
+            <div className="grid gap-1">
+              <button type="button" className="pill-main" disabled={submitting} onClick={() => handleDecision(true)}>{submitting ? 'Invio…' : 'Autorizza'}</button>
+              <button type="button" className="min-h-11 text-[15px] font-semibold text-muted hover:text-fg cursor-pointer disabled:opacity-40" disabled={submitting} onClick={() => handleDecision(false)}>Rifiuta</button>
             </div>
-            {status === 'submitting' && <p className="text-sm text-muted font-light" role="status">Invio della risposta...</p>}
           </>
         )}
-      </motion.div>
-    </div>
+      </div>
+    </main>
   )
 }

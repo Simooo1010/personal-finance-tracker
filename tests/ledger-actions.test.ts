@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { Transaction } from '../lib/supabase'
 import * as ledger from '../lib/ledger/actions'
+import { inverseAction, type LedgerAction } from '../lib/ledger/actions'
 import { nextPosition, type Wallet } from '../lib/wallets'
 
 const at = '2026-01-01T10:00:00+00:00'
@@ -68,4 +69,27 @@ describe('ledger actions', () => {
 it('places a new wallet after gaps left by deleted ones', () => {
   expect(nextPosition([])).toBe(0)
   expect(nextPosition([{ position: 0 }, { position: 4 }] as Wallet[])).toBe(5)
+})
+
+describe('inverseAction', () => {
+  const saved = (id: string, title = 'Caffè [busta]') =>
+    ({ id, title, amount: 5, type: 'expense', created_at: '2026-01-01T10:00:00.000Z' }) as Transaction
+  const action = (type: LedgerAction['type'], before: Transaction[], after: LedgerAction['after']): LedgerAction => ({ type, label: 'x', before, after })
+
+  it('deletes what was added', () => {
+    const inverse = inverseAction(action('add_debt', [], [saved('1')]), [saved('1')])
+    expect(inverse).toMatchObject({ type: 'delete_debt', before: [{ id: '1' }], after: [] })
+  })
+  it('adds back what was deleted, with its date and without the old id', () => {
+    const inverse = inverseAction(action('delete_transaction', [saved('1')], []), [])!
+    expect(inverse).toMatchObject({ type: 'add_transaction', before: [], after: [{ created_at: saved('1').created_at }] })
+    expect(inverse.after[0]).not.toHaveProperty('id')
+  })
+  it('puts the old values back after an edit, checking against the saved ones', () => {
+    const inverse = inverseAction(action('edit_transaction', [saved('1')], []), [saved('1', 'Tè [busta]')])
+    expect(inverse).toMatchObject({ type: 'edit_transaction', before: [{ title: 'Tè [busta]' }], after: [{ title: 'Caffè [busta]' }] })
+  })
+  it('gives up on a transfer that has only one half', () => {
+    expect(inverseAction(action('delete_transfer', [saved('1')], []), [])).toBeNull()
+  })
 })

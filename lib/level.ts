@@ -16,9 +16,12 @@ export function computeLevelRatio(transactions: Transaction[], defaultWallet: st
   let running = 0
   let peak = Number.NEGATIVE_INFINITY
   for (const t of sorted) {
+    const inWindow = new Date(t.created_at).getTime() >= since
+    // The balance the window opens with counts too, or spending from it would read as 100%.
+    if (inWindow && peak === Number.NEGATIVE_INFINITY) peak = running
     const e = getTransactionEffect(t, defaultWallet)
     running += e.income - e.expense
-    if (new Date(t.created_at).getTime() >= since) peak = Math.max(peak, running)
+    if (inWindow) peak = Math.max(peak, running)
   }
   if (peak === Number.NEGATIVE_INFINITY) peak = running
   if (peak <= 0) return 0

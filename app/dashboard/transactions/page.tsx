@@ -1,296 +1,152 @@
 'use client'
 
-import Money from '@/components/Money'
-import { useState, useEffect, useRef, useMemo } from 'react'
-import { motion, AnimatePresence } from 'framer-motion'
-import { Plus, Pencil, Trash2, Search, Calculator as CalcIcon, ArrowUpRight, ArrowDownRight, Check } from 'lucide-react'
-import { Transaction } from '@/lib/supabase'
-import TransactionForm from '@/components/TransactionForm'
-import Calculator from '@/components/Calculator'
-import { parseTransaction, getTransactionEffect } from '@/lib/transactions'
-import { useWallets } from '@/components/WalletContext'
+import { useMemo, useState } from 'react'
+import { Search } from 'lucide-react'
+import ConfirmButton from '@/components/ConfirmButton'
+import FormError from '@/components/FormError'
+import ListSkeleton from '@/components/ListSkeleton'
+import { MovementRow } from '@/components/MovementRow'
+import { useOperation } from '@/components/OperationContext'
+import { useToast } from '@/components/ToastContext'
 import { useTransactions } from '@/components/TransactionsContext'
+import { useWallets } from '@/components/WalletContext'
+import { shortDay, signed } from '@/lib/format'
 import { deleteMovement } from '@/lib/ledger/actions'
 import { saveAction } from '@/lib/ledger/client'
+import { useCommit } from '@/lib/ledger/useCommit'
 import { useLedgerAction } from '@/lib/ledger/useLedgerAction'
-import FormError from '@/components/FormError'
+import type { Transaction } from '@/lib/supabase'
+import { getTransactionEffect, parseTransaction } from '@/lib/transactions'
 import { useIncrementalList } from '@/lib/useIncrementalList'
+
+const TYPES = [['all', 'Tutte'], ['income', 'Entrate'], ['expense', 'Uscite']] as const
+const dayOf = (t: Transaction) => new Date(t.created_at).toDateString()
 
 export default function TransactionsPage() {
   const { wallets, walletMap, defaultWallet, hasMultipleWallets } = useWallets()
-  const { error, run } = useLedgerAction()
-  const { transactions, loading, upsertTransaction, removeTransaction } = useTransactions()
-  const [showForm, setShowForm] = useState(false)
-  const [editTx, setEditTx] = useState<Transaction | null>(null)
+  const { transactions, loading, applyRows } = useTransactions()
+  const { busy, error, run } = useLedgerAction()
+  const openOperation = useOperation()
+  const commit = useCommit()
+  const toast = useToast()
   const [search, setSearch] = useState('')
-  const [filter, setFilter] = useState<'all' | 'income' | 'expense'>('all')
-  const [walletFilter, setWalletFilter] = useState<string>('all')
-  const [showCalc, setShowCalc] = useState(false)
-  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null)
-  const confirmTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const [type, setType] = useState<'all' | 'income' | 'expense'>('all')
+  const [wallet, setWallet] = useState('all')
+  // null when the list is not in selection mode.
+  const [picked, setPicked] = useState<Set<string> | null>(null)
 
-  useEffect(() => {
-    return () => { if (confirmTimeoutRef.current) clearTimeout(confirmTimeoutRef.current) }
-  }, [])
+  const filtered = useMemo(() => transactions.filter(t => {
+    if (t.title.endsWith('-transfer]')) return false
+    const parsed = parseTransaction(t, defaultWallet)
+    return parsed.cleanTitle.toLowerCase().includes(search.trim().toLowerCase())
+      && (type === 'all' || t.type === type)
+      && (wallet === 'all' || parsed.wallet === wallet)
+  }), [transactions, defaultWallet, search, type, wallet])
 
-  const handleDelete = async (id: string) => {
-    if (confirmDeleteId !== id) {
-      setConfirmDeleteId(id)
-      if (confirmTimeoutRef.current) clearTimeout(confirmTimeoutRef.current)
-      confirmTimeoutRef.current = setTimeout(() => setConfirmDeleteId(null), 3000)
-      return
+  // From the whole filtered list, so a day split between two pages still shows its real net.
+  const { net, dayNets } = useMemo(() => {
+    let net = 0
+    const dayNets: Record<string, number> = {}
+    for (const t of filtered) {
+      const effect = getTransactionEffect(t, defaultWallet)
+      const delta = effect.income - effect.expense
+      net += delta
+      dayNets[dayOf(t)] = (dayNets[dayOf(t)] ?? 0) + delta
     }
-    if (confirmTimeoutRef.current) clearTimeout(confirmTimeoutRef.current)
-    setConfirmDeleteId(null)
+    return { net, dayNets }
+  }, [filtered, defaultWallet])
 
-    const txToDelete = transactions.find(t => t.id === id)
-    if (!txToDelete) return
-
-    removeTransaction(id)
-    const ok = await run(() => saveAction(deleteMovement(txToDelete)))
-    if (!ok) upsertTransaction(txToDelete)
+  const { visible, hasMore, sentinelRef } = useIncrementalList(filtered, `${search}|${type}|${wallet}`)
+  const days: { day: string; rows: Transaction[] }[] = []
+  for (const t of visible) {
+    if (days.at(-1)?.day !== dayOf(t)) days.push({ day: dayOf(t), rows: [] })
+    days.at(-1)!.rows.push(t)
   }
 
-  const filtered = useMemo(() => transactions
-    .filter(t => !t.title.endsWith('-transfer]'))
-    .filter(t => {
-      const parsed = parseTransaction(t, defaultWallet)
-      const matchSearch = parsed.cleanTitle.toLowerCase().includes(search.toLowerCase())
-      const matchFilter = filter === 'all' || t.type === filter
-      const matchWallet = walletFilter === 'all' || parsed.wallet === walletFilter
-      return matchSearch && matchFilter && matchWallet
-    }), [transactions, defaultWallet, search, filter, walletFilter])
+  // Only what is still in the filtered list can be deleted: never something out of sight.
+  const chosen = picked ? filtered.filter(t => picked.has(t.id)) : []
+  const toggle = (id: string) => setPicked(prev => {
+    const next = new Set(prev)
+    if (!next.delete(id)) next.add(id)
+    return next
+  })
 
-  const net = useMemo(() => filtered.reduce((s, t) => {
-    const effect = getTransactionEffect(t, defaultWallet)
-    return s + (effect.income - effect.expense)
-  }, 0), [filtered, defaultWallet])
-  const fmt = (n: number) => n.toLocaleString('it-IT', { minimumFractionDigits: 2 })
-
-  const { visible: visibleTx, hasMore: hasMoreTx, sentinelRef: sentinelRefTx } = useIncrementalList(filtered, `${search}|${filter}|${walletFilter}`)
+  const removeChosen = async () => {
+    let done = 0
+    const ok = await run(async () => {
+      for (const t of chosen) {
+        await saveAction(deleteMovement(t))
+        applyRows([t.id], [])
+        done++
+      }
+    })
+    if (ok) setPicked(null)
+    if (done > 0) toast({ text: `${done === chosen.length ? '' : `${done} su ${chosen.length}: `}${done === 1 ? '1 operazione eliminata' : `${done} operazioni eliminate`}. Puoi ripristinare dal registro.` })
+  }
 
   return (
-    <div className="space-y-10 py-4">
-
-      {/* Header */}
-      <div className="flex items-center justify-between">
-        <h2 className="text-[10px] tracking-[0.3em] uppercase text-muted font-semibold">
-          Il Ledger
-        </h2>
-        <div className="flex items-center gap-2">
-          <motion.button
-            whileTap={{ scale: 0.92 }}
-            onClick={() => setShowCalc(true)}
-            className="w-9 h-9 flex items-center justify-center rounded-full bg-elevated/50 text-muted hover:text-fg hover:bg-elevated t cursor-pointer"
-          >
-            <CalcIcon className="w-4 h-4" strokeWidth={1.5} />
-          </motion.button>
-          <motion.button
-            whileTap={{ scale: 0.92 }}
-            onClick={() => { setEditTx(null); setShowForm(true) }}
-            className="w-9 h-9 flex items-center justify-center rounded-full bg-fg text-bg hover:opacity-90 t cursor-pointer"
-          >
-            <Plus className="w-4 h-4" strokeWidth={2} />
-          </motion.button>
+    <div className="space-y-5 max-w-3xl">
+      <header className="flex items-end justify-between gap-4">
+        <div>
+          <h1 className="page-title">Movimenti</h1>
+          <p className="text-[13px] text-muted mt-1.5">Netto della selezione <span className={`amount ${net < 0 ? 'text-expense' : 'text-income'}`}>{signed(net)}</span></p>
         </div>
-      </div>
-
-      {/* Selection Stats */}
-      <motion.div
-       
-        animate={{ opacity: 1, y: 0 }}
-        className="pb-4"
-      >
-        <span className="text-[9px] tracking-[0.25em] uppercase text-muted font-normal block mb-1">
-          Bilancio Selezione
-        </span>
-        <h1 className={`text-3xl tracking-tight ${net >= 0 ? 'text-fg' : 'text-expense'}`}>
-          <Money sign={net >= 0 ? '+' : '-'} amount={Math.abs(net)} intWeight={700} centsWeight={200} />
-        </h1>
-      </motion.div>
-
-      {/* Search Input (Ghost Style) */}
-      <div className="relative">
-        <Search className="absolute left-0 top-1/2 -translate-y-1/2 w-4 h-4 text-muted/80" strokeWidth={1.5} />
-        <input
-          type="text"
-          value={search}
-          onChange={e => setSearch(e.target.value)}
-          placeholder="Cerca transazioni..."
-          className="w-full bg-transparent border-b border-border/20 pl-7 pr-4 py-3 text-sm font-light text-fg placeholder:text-muted focus:outline-none focus:border-fg t"
-        />
-      </div>
-
-      {/* Filters chips */}
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between border-b border-border/5 pb-6">
-        <div className="space-y-1.5">
-          <span className="text-[9px] tracking-[0.2em] uppercase text-muted block">Tipo</span>
-          <div className="flex items-center gap-2">
-            {(['all', 'income', 'expense'] as const).map(f => (
-              <button
-                key={f}
-                onClick={() => setFilter(f)}
-                className={`px-4 py-1.5 rounded-full text-xs font-normal t cursor-pointer ${
-                  filter === f
-                    ? 'bg-fg text-bg shadow-sm'
-                    : 'text-muted hover:text-fg hover:bg-elevated/45'
-                }`}
-              >
-                {f === 'all' ? 'Tutte' : f === 'income' ? 'Entrate' : 'Uscite'}
-              </button>
-            ))}
-          </div>
-        </div>
-
-        {hasMultipleWallets && (
-          <div className="space-y-1.5">
-            <span className="text-[9px] tracking-[0.2em] uppercase text-muted block">Portafoglio</span>
-            <div className="flex flex-wrap items-center gap-2">
-              <button
-                onClick={() => setWalletFilter('all')}
-                className={`px-4 py-1.5 rounded-full text-xs font-normal t cursor-pointer ${
-                  walletFilter === 'all'
-                    ? 'bg-fg text-bg shadow-sm'
-                    : 'text-muted hover:text-fg hover:bg-elevated/45'
-                }`}
-              >
-                Tutti
-              </button>
-              {wallets.map(w => (
-                <button
-                  key={w.slug}
-                  onClick={() => setWalletFilter(w.slug)}
-                  className={`px-4 py-1.5 rounded-full text-xs font-normal t cursor-pointer ${
-                    walletFilter === w.slug
-                      ? 'bg-fg text-bg shadow-sm'
-                      : 'text-muted hover:text-fg hover:bg-elevated/45'
-                  }`}
-                >
-                  {w.name}
-                </button>
-              ))}
-            </div>
-          </div>
+        {filtered.length > 0 && (
+          <button type="button" className="pill" onClick={() => setPicked(picked ? null : new Set())}>{picked ? 'Fine' : 'Seleziona'}</button>
         )}
+      </header>
+
+      <label className="field flex items-center gap-3">
+        <Search className="w-4 h-4 text-muted shrink-0" strokeWidth={1.5} aria-hidden="true" />
+        <input type="search" value={search} onChange={e => setSearch(e.target.value)} placeholder="Cerca" aria-label="Cerca nei movimenti"
+          className="flex-1 min-w-0 h-12 bg-transparent outline-none" />
+      </label>
+
+      <div className="flex gap-2 overflow-x-auto scrollbar-none -mx-6 px-6 py-0.5" role="group" aria-label="Filtri">
+        {TYPES.map(([value, label]) => (
+          <button key={value} type="button" className="pill" aria-pressed={type === value} onClick={() => setType(value)}>{label}</button>
+        ))}
+        {hasMultipleWallets && wallets.map(w => (
+          <button key={w.slug} type="button" className="pill" aria-pressed={wallet === w.slug} onClick={() => setWallet(wallet === w.slug ? 'all' : w.slug)}>{w.name}</button>
+        ))}
       </div>
-      <FormError message={error} />
 
-      {/* Transactions List */}
-      {loading ? (
-        <div className="flex justify-center py-16">
-          <div className="w-5 h-5 border border-muted/20 border-t-muted/80 rounded-full animate-spin" />
-        </div>
-      ) : filtered.length === 0 ? (
-        <div className="py-16 text-center">
-          <p className="text-sm text-muted font-light">Nessuna transazione trovata</p>
-        </div>
+      {!picked && <FormError message={error} />}
+
+      {loading ? <ListSkeleton rows={7} /> : filtered.length === 0 ? (
+        <p className="py-14 text-center text-[15px] text-muted">{transactions.length === 0 ? 'Nessuna operazione registrata' : 'Nessun movimento trovato'}</p>
       ) : (
-        <div className="divide-y divide-border/5">
-          <AnimatePresence mode="popLayout">
-            {visibleTx.map((t, i) => {
-              const parsed = parseTransaction(t, defaultWallet)
-              const walletLabel = walletMap[parsed.wallet] || parsed.wallet
-              return (
-                <motion.div
-                  key={t.id}
-                  initial={false}
-                  animate={{ opacity: 1, y: 0 }}
-                  exit={{ opacity: 0, x: -30 }}
-                  transition={{ duration: 0.06, ease: 'easeOut', delay: Math.min(i, 5) * 0.006 }}
-                  className="flex items-center justify-between py-4 group"
-                >
-                  <div className="flex items-center gap-3.5 min-w-0">
-                    <div className={`w-8 h-8 rounded-full flex items-center justify-center shrink-0 ${
-                      t.type === 'income' ? 'bg-income/5 text-income' : 'bg-expense/5 text-expense'
-                    }`}>
-                      {t.type === 'income' ? (
-                        <ArrowUpRight className="w-4 h-4" strokeWidth={1.5} />
-                      ) : (
-                        <ArrowDownRight className="w-4 h-4" strokeWidth={1.5} />
-                      )}
-                    </div>
-                    <div className="min-w-0">
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <p className="text-sm font-light text-fg truncate">{parsed.cleanTitle}</p>
-                        {parsed.isDebt && (
-                          <span className="px-1.5 py-0.5 rounded text-[8px] tracking-wide uppercase font-semibold bg-debt/10 text-debt">
-                            {parsed.debtInfo?.type === 'to_me' ? 'Credito' : 'Debito'}
-                          </span>
-                        )}
-                        <span className="px-1.5 py-0.5 rounded text-[8px] tracking-wide uppercase font-light bg-elevated text-muted">
-                          {walletLabel}
-                        </span>
-                      </div>
-                      <p className="text-[10px] text-muted tracking-wider mt-0.5">
-                        {new Date(t.created_at).toLocaleDateString('it-IT', { day: 'numeric', month: 'short', year: 'numeric' })} • {new Date(t.created_at).toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' })}
-                      </p>
-                    </div>
-                  </div>
-
-                <div className="flex items-center gap-3 ml-3">
-                  <span className={`text-sm font-light ${t.type === 'income' ? 'text-income' : 'text-expense'}`}>
-                    {t.type === 'income' ? '+' : '-'}€{fmt(Number(t.amount))}
-                  </span>
-                  
-                  {/* Subtle actions */}
-                  <div className="flex items-center gap-0.5 lg:opacity-0 lg:group-hover:opacity-100 transition-opacity duration-200">
-                    <button
-                      onClick={() => { setEditTx(t); setShowForm(true) }}
-                      className="w-7 h-7 flex items-center justify-center rounded-full text-muted hover:text-fg hover:bg-elevated/60 t cursor-pointer"
-                    >
-                      <Pencil className="w-3.5 h-3.5" strokeWidth={1.5} />
-                    </button>
-                    <button
-                      onClick={() => handleDelete(t.id)}
-                      title={confirmDeleteId === t.id ? 'Conferma eliminazione' : 'Elimina'}
-                      className={`flex items-center justify-center rounded-full t cursor-pointer ${
-                        confirmDeleteId === t.id
-                          ? 'w-auto px-2 h-7 gap-1 bg-expense text-bg text-[10px] tracking-wide uppercase font-medium'
-                          : 'w-7 h-7 text-muted hover:text-expense hover:bg-expense/5'
-                      }`}
-                    >
-                      {confirmDeleteId === t.id ? (
-                        <>
-                          <Check className="w-3.5 h-3.5" strokeWidth={2} />
-                          Conferma
-                        </>
-                      ) : (
-                        <Trash2 className="w-3.5 h-3.5" strokeWidth={1.5} />
-                      )}
-                    </button>
-                  </div>
-                </div>
-              </motion.div>
-            )})}
-          </AnimatePresence>
-          {hasMoreTx && <div ref={sentinelRefTx} className="h-px" aria-hidden="true" />}
+        <div className="space-y-4">
+          {days.map(({ day, rows }) => (
+            <section key={day}>
+              <div className="sticky top-0 z-10 bg-bg flex items-center justify-between gap-4 py-2.5">
+                <h2 className="caps text-muted">{shortDay(day)}</h2>
+                <span className="amount text-muted">{signed(dayNets[day])}</span>
+              </div>
+              <div className="rows">
+                {rows.map(t => (
+                  <MovementRow key={t.id} movement={t} walletMap={walletMap} defaultWallet={defaultWallet}
+                    when={new Date(t.created_at).toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' })}
+                    selected={picked ? picked.has(t.id) : undefined}
+                    onOpen={() => picked ? toggle(t.id) : openOperation({ mode: 'edit', movement: t })}
+                    onDelete={() => run(() => commit(deleteMovement(t), 'Operazione eliminata'))} />
+                ))}
+              </div>
+            </section>
+          ))}
+          {hasMore && <div ref={sentinelRef} className="h-px" aria-hidden="true" />}
         </div>
       )}
 
-      <TransactionForm
-        isOpen={showForm}
-        onClose={() => { setShowForm(false); setEditTx(null) }}
-        onSaved={(saved) => saved && upsertTransaction(saved)}
-        editTransaction={editTx}
-      />
-      <Calculator
-        isOpen={showCalc}
-        onClose={() => setShowCalc(false)}
-        onConfirm={(v) => {
-          // If form is open, update amount; otherwise, trigger new expense with this amount
-          if (showForm) {
-            // Calculator inside form handles it
-          } else {
-            setEditTx(null)
-            setShowForm(true)
-            // Wait a tick for form to open and get initial amount
-            setTimeout(() => {
-              // We pass it to the state
-            }, 0)
-          }
-          setShowCalc(false)
-        }}
-      />
+      {picked && (
+        <div className="bulk-bar fixed inset-x-0 bottom-24 lg:bottom-14 lg:left-60 z-40 px-4 flex flex-col items-center gap-2">
+          <FormError message={error} />
+          <div className="pill-nav flex items-center gap-3 p-1.5 pl-5">
+            <span className="text-[13px]" aria-live="polite">{chosen.length === 1 ? '1 selezionata' : `${chosen.length} selezionate`}</span>
+            <ConfirmButton onConfirm={removeChosen} disabled={busy || chosen.length === 0} />
+          </div>
+        </div>
+      )}
     </div>
   )
 }

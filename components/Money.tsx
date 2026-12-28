@@ -24,18 +24,23 @@ export default function Money({
   centsScale = 1,
   className = '',
 }: MoneyProps) {
+  // A negative amount always leads with its sign: −€ 12,00
+  if (amount < 0 && !sign) {
+    sign = '-'
+    amount = -amount
+  }
   if (!Number.isFinite(amount)) {
     return <span className={`font-display ${className}`}>€—</span>
   }
 
   // Same formatting as the pages' own fmt(), so values never change, only weight.
-  const parts = amount.toLocaleString('it-IT', { minimumFractionDigits: 2 }).split(',')
+  const parts = amount.toLocaleString('it-IT', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).split(',')
   const cents = parts.pop()
   const whole = parts.join(',')
 
   return (
-    <span className={`font-display ${className}`}>
-      {sign && <span style={{ fontWeight: 400, marginRight: '0.1em' }}>{sign}</span>}
+    <span className={`font-display tabular-nums whitespace-nowrap ${className}`}>
+      {sign && <span style={{ fontWeight: 400, marginRight: '0.1em' }}>{sign === '-' ? '−' : '+'}</span>}
       <span style={{ fontWeight: 300, fontSize: `${euroScale}em`, marginRight: '0.2em' }}>€</span>
       <span style={{ fontWeight: intWeight }}>{whole}</span>
       <span style={{ fontWeight: centsWeight, fontSize: centsScale === 1 ? undefined : `${centsScale}em` }}>,{cents}</span>

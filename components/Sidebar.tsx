@@ -1,81 +1,53 @@
 'use client'
 
-import { useEffect } from 'react'
-import { usePathname, useRouter } from 'next/navigation'
-import { createClient } from '@/lib/supabaseClient'
-import { Home, ArrowLeftRight, BarChart3, LogOut, Wallet, HandCoins, History } from 'lucide-react'
+import { usePathname } from 'next/navigation'
+import Link from 'next/link'
+import { LogOut, Plus } from 'lucide-react'
 import { useAi } from '@/components/AiContext'
-import { SparkleIcon } from '@/components/SparkleIcon'
-const originalNavItems = [
-  { href: '/dashboard',              icon: Home,           label: 'Home' },
-  { href: '/dashboard/wallets',      icon: Wallet,         label: 'Portafogli' },
-  { href: '/dashboard/transactions', icon: ArrowLeftRight, label: 'Transazioni' },
-  { href: '/dashboard/debts',        icon: HandCoins,      label: 'Debiti' },
-  { href: '/dashboard/analytics',    icon: BarChart3,      label: 'Analisi' },
+import Liquid from '@/components/Liquid'
+import { useOperation } from '@/components/OperationContext'
+import ThemeToggle from '@/components/ThemeToggle'
+import { useSignOut } from '@/lib/useSignOut'
+
+const ITEMS = [
+  { href: '/dashboard', label: 'Home' },
+  { href: '/dashboard/transactions', label: 'Movimenti' },
+  { href: '/dashboard/wallets', label: 'Portafogli' },
+  { href: '/dashboard/debts', label: 'Debiti' },
+  { href: '/dashboard/analytics', label: 'Analisi' },
+  { href: '/dashboard/log', label: 'Registro attività' },
 ]
+const FOOTER_BUTTON = 'flex items-center gap-3 min-h-11 px-4 rounded-full text-sm font-light text-muted hover:text-fg cursor-pointer'
 
 export default function Sidebar() {
   const pathname = usePathname()
-  const router = useRouter()
-  const { isAiEnabled, loading } = useAi()
-
-  const navItems = isAiEnabled ? [
-    { href: '/dashboard',              icon: Home,           label: 'Home' },
-    { href: '/dashboard/activity',     icon: ArrowLeftRight, label: 'Attività' },
-    { href: '/dashboard/debts',        icon: HandCoins,      label: 'Debiti' },
-    { href: '/dashboard/analytics',    icon: BarChart3,      label: 'Analisi' },
-    { href: '/dashboard/ai-chat',      icon: SparkleIcon,    label: 'AI Chat' },
-  ] : originalNavItems
-
-  // Warm every section up front so a tap swaps pages without a network round trip.
-  const hrefsKey = navItems.map(i => i.href).join(',')
-  useEffect(() => {
-    [...hrefsKey.split(','), '/dashboard/log'].forEach(h => router.prefetch(h))
-  }, [router, hrefsKey])
-
-  if (loading) return null // Wait for AI context to load to avoid flickering
+  const { isAiEnabled } = useAi()
+  const openOperation = useOperation()
+  const signOut = useSignOut()
+  const items = isAiEnabled ? [...ITEMS, { href: '/dashboard/ai-chat', label: 'Assistente' }] : ITEMS
 
   return (
-    <aside className="hidden lg:flex flex-col w-64 fixed inset-y-0 left-0 bg-surface border-r border-border px-4 py-6 z-40">
-      {/* Brand */}
-      <div className="px-3 mb-8">
-        <span className="text-sm font-light tracking-[0.3em] uppercase text-fg">Finance</span>
-      </div>
-
-      {/* Nav links */}
-      <nav className="flex-1 flex flex-col gap-1">
-        {navItems.map((item) => {
-          const active = pathname === item.href
+    <aside className="hidden lg:flex flex-col w-60 fixed inset-y-0 left-0 bg-bg border-r border-outline px-4 pt-8 pb-16 z-40 overflow-y-auto">
+      <Liquid className="fixed left-0 bottom-0 top-0 w-[239px] -z-10" splashes={false} />
+      <span className="px-4 mb-8 text-sm font-light uppercase tracking-[0.3em]">Finance</span>
+      <button type="button" onClick={() => openOperation({ mode: 'new', kind: 'expense' })} className="pill-main mb-6 shrink-0 !text-sm">
+        <Plus className="w-4 h-4" strokeWidth={2} aria-hidden="true" /> Nuova operazione
+      </button>
+      <nav className="flex-1 flex flex-col gap-1" aria-label="Navigazione principale">
+        {items.map(({ href, label }) => {
+          const active = pathname === href
           return (
-            <button
-              key={item.href}
-              onClick={() => router.push(item.href)}
-              className={`relative flex items-center gap-3 px-3 py-2.5 rounded-full text-sm t w-full text-left ${
-                active ? 'bg-fg text-bg font-bold' : 'font-light text-muted hover:text-fg hover:bg-elevated/50'
-              }`}
-            >
-              <item.icon className="w-4 h-4 shrink-0" strokeWidth={active ? 2 : 1.5} />
-              {item.label}
-            </button>
+            <Link key={href} href={href} aria-current={active ? 'page' : undefined}
+              className={`flex items-center min-h-11 px-4 rounded-full text-sm t ${active ? 'bg-fg text-bg font-bold' : 'font-light text-muted hover:text-fg'}`}>
+              {label}
+            </Link>
           )
         })}
       </nav>
-
-      {/* Footer */}
-      <div className="flex items-center justify-end px-3 pt-4 border-t border-border">
-        <button
-          onClick={async () => {
-            const supabase = createClient()
-            await supabase.auth.signOut()
-            router.push('/login')
-            router.refresh()
-          }}
-          className="flex items-center gap-2 text-xs text-muted hover:text-fg t cursor-pointer"
-        >
-          <LogOut className="w-4 h-4" strokeWidth={1.5} />
-          Esci
-        </button>
-      </div>
+      <ThemeToggle className={FOOTER_BUTTON} />
+      <button type="button" onClick={signOut} className={FOOTER_BUTTON}>
+        <LogOut className="w-5 h-5" strokeWidth={1.5} aria-hidden="true" /> Esci
+      </button>
     </aside>
   )
 }

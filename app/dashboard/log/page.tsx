@@ -1,170 +1,139 @@
 'use client'
 
-import { useEffect, useState, useCallback } from 'react'
-import { motion, AnimatePresence } from 'framer-motion'
-import { RotateCcw, Edit2, CheckCircle2, XCircle, Info, Ban } from 'lucide-react'
+import { useCallback, useEffect, useState } from 'react'
+import { ArrowLeftRight, HandCoins, Pencil, Plus, RotateCcw, Trash2 } from 'lucide-react'
+import FormError from '@/components/FormError'
+import ListSkeleton from '@/components/ListSkeleton'
+import { useOperation } from '@/components/OperationContext'
+import Sheet from '@/components/Sheet'
+import { ToastPill, useToast } from '@/components/ToastContext'
+import { useTransactions } from '@/components/TransactionsContext'
+import { useWallets } from '@/components/WalletContext'
+import { shortDay } from '@/lib/format'
 import { getHistory, restoreTo, type HistoryEntry } from '@/lib/ledger/client'
 import { useLedgerAction } from '@/lib/ledger/useLedgerAction'
-import FormError from '@/components/FormError'
-import { useTransactions } from '@/components/TransactionsContext'
-import TransactionForm from '@/components/TransactionForm'
-import { Transaction } from '@/lib/supabase'
+import { useIncrementalList } from '@/lib/useIncrementalList'
+
+function iconFor(type: string) {
+  if (type.includes('delete')) return Trash2
+  if (type.includes('transfer')) return ArrowLeftRight
+  if (type.includes('debt')) return HandCoins
+  return type.includes('add') ? Plus : Pencil
+}
 
 export default function LogPage() {
+  const { transactions } = useTransactions()
+  const { refetchWallets } = useWallets()
+  const { busy, error, setError, run } = useLedgerAction()
+  const openOperation = useOperation()
+  const toast = useToast()
   const [history, setHistory] = useState<HistoryEntry[]>([])
-  const { transactions, upsertTransaction } = useTransactions()
   const [loading, setLoading] = useState(true)
   const [loadFailed, setLoadFailed] = useState(false)
-  const { busy: restoring, error, run } = useLedgerAction()
+  const [selected, setSelected] = useState<string | null>(null)
+  const [confirming, setConfirming] = useState<{ entry: HistoryEntry; newer: number } | null>(null)
 
-  // Editing state
-  const [editingTx, setEditingTx] = useState<Transaction | null>(null)
-  const [showEditForm, setShowEditForm] = useState(false)
-
-  const fetchHistory = useCallback(async () => {
-    try {
-      setHistory(await getHistory())
-      setLoadFailed(false)
-    } catch (e) {
-      console.error(e)
-      setLoadFailed(true)
-    } finally {
-      setLoading(false)
-    }
-  }, [])
+  const load = useCallback(() => getHistory()
+    .then(next => { setHistory(next); setLoadFailed(false) }, e => { console.error(e); setLoadFailed(true) })
+    .finally(() => setLoading(false)), [])
 
   useEffect(() => {
-    fetchHistory()
-    window.addEventListener('finance_history_change', fetchHistory)
-    return () => window.removeEventListener('finance_history_change', fetchHistory)
-  }, [fetchHistory])
+    load()
+    window.addEventListener('finance_history_change', load)
+    return () => window.removeEventListener('finance_history_change', load)
+  }, [load])
 
-  const handleRevert = async (actionId: string) => {
-    if (!confirm("Sei sicuro di voler ripristinare il database allo stato successivo a questa azione? Tutte le azioni più recenti verranno annullate.")) return
-    
-    if (await run(() => restoreTo(actionId))) alert('Ripristino completato con successo.')
-  }
+  const { visible, hasMore, sentinelRef } = useIncrementalList(history, 'log', 40)
 
   // The movement an entry is about, as it is now. Editing the copy stored in the
   // history could bring back old values, and transfers have their own form.
-  const editableTransaction = (action: HistoryEntry) => {
-    const ids = [action.redo_data, action.undo_data].map(data => (data as { id?: string } | null)?.id)
-    const found = transactions.find(t => t.id === (ids[0] ?? ids[1]))
+  const editable = (entry: HistoryEntry) => {
+    const [redo, undo] = [entry.redo_data, entry.undo_data].map(data => (data as { id?: string } | null)?.id)
+    const found = transactions.find(t => t.id === (redo ?? undo))
     return found?.title.endsWith('-transfer]') ? undefined : found
   }
 
-  const getTypeColor = (type: string) => {
-    if (type.includes('delete') || type.includes('revert')) return 'text-expense bg-expense/10'
-    if (type.includes('add') || type.includes('insert')) return 'text-income bg-income/10'
-    return 'text-info bg-info/10'
-  }
-
-  const formatType = (type: string) => {
-    return type.replace(/_/g, ' ').toUpperCase()
+  const restore = async () => {
+    if (!confirming || !await run(() => restoreTo(confirming.entry.id))) return
+    // A deleted wallet may have come back.
+    refetchWallets()
+    setConfirming(null)
+    setSelected(null)
+    toast({ text: confirming.newer === 1 ? '1 azione annullata' : `${confirming.newer} azioni annullate` })
   }
 
   return (
-    <div className="space-y-8 py-4">
-      <div className="space-y-2">
-        <h1 className="text-3xl font-extrabold tracking-tight text-fg">Registro Attività</h1>
-        <p className="text-sm font-light text-muted">Visualizza, modifica o ripristina le tue interazioni recenti.</p>
-      </div>
-
-      <FormError message={error} />
-
-      <div className="card p-6 min-h-[400px]">
-        {loadFailed && (
-          <div role="alert" className="mb-6 flex items-center justify-between gap-4 rounded-3xl bg-expense/10 px-5 py-3 text-xs text-expense">
-            <span>Registro non aggiornato: caricamento non riuscito.</span>
-            <button onClick={fetchHistory} className="shrink-0 rounded-full bg-expense px-4 py-2 font-medium text-bg t cursor-pointer">Riprova</button>
-          </div>
-        )}
-        {loading ? (
-          <div className="flex justify-center py-12">
-            <div className="w-5 h-5 border border-muted/20 border-t-muted/80 rounded-full animate-spin" />
-          </div>
-        ) : history.length === 0 ? !loadFailed && (
-          <div className="flex flex-col items-center justify-center py-20 text-center space-y-4">
-            <Info className="w-8 h-8 text-muted/80" strokeWidth={1.5} />
-            <p className="text-sm text-muted font-light">Nessuna attività registrata</p>
-          </div>
-        ) : (
-          <div className="relative border-l border-border/20 ml-3 md:ml-6 space-y-8 pb-4">
-            <AnimatePresence>
-              {history.map((action, i) => {
-                const isCancelled = action.is_cancelled
-                const editable = editableTransaction(action)
-                return (
-                  <motion.div
-                    key={action.id}
-                   
-                    animate={{ opacity: 1, x: 0 }}
-                    className="relative pl-6 md:pl-8 group"
-                  >
-                    {/* Timeline Dot */}
-                    <div className={`absolute -left-[5px] top-1.5 w-2.5 h-2.5 rounded-full border-2 border-surface ${
-                      isCancelled ? 'bg-muted/50' : 'bg-fg'
-                    }`} />
-
-                    <div className={`space-y-3 ${isCancelled ? 'opacity-50' : ''}`}>
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className={`px-2 py-0.5 rounded text-[10px] tracking-widest font-medium ${isCancelled ? 'bg-muted/20 text-muted' : getTypeColor(action.type)}`}>
-                          {isCancelled ? 'ANNULLATA' : formatType(action.type)}
-                        </span>
-                        <span className="text-[10px] text-muted tracking-wider">
-                          {new Date(action.created_at).toLocaleString('it-IT', { 
-                            day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', second: '2-digit' 
-                          })}
-                        </span>
-                      </div>
-
-                      <div className="flex items-start justify-between gap-4">
-                        <p className={`text-sm font-light ${isCancelled ? 'line-through text-muted' : 'text-fg'}`}>
-                          {action.label}
-                        </p>
-                        
-                        {!isCancelled && (
-                          <div className="flex items-center gap-2 md:opacity-0 md:group-hover:opacity-100 opacity-100 transition-opacity">
-                            {editable && (
-                              <button
-                                onClick={() => { setEditingTx(editable); setShowEditForm(true) }}
-                                className="p-1.5 rounded-full hover:bg-elevated text-muted hover:text-fg transition-colors"
-                                title="Modifica Transazione Originaria"
-                              >
-                                <Edit2 className="w-4 h-4" strokeWidth={1.5} />
-                              </button>
-                            )}
-                            <button
-                              onClick={() => handleRevert(action.id)}
-                              disabled={restoring}
-                              className="p-1.5 rounded-full hover:bg-expense/10 text-muted hover:text-expense transition-colors"
-                              title="Ripristina a questo stato (Annulla azioni successive)"
-                            >
-                              <RotateCcw className="w-4 h-4" strokeWidth={1.5} />
-                            </button>
-                          </div>
-                        )}
-                      </div>
-                    </div>
-                  </motion.div>
-                )
-              })}
-            </AnimatePresence>
-          </div>
-        )}
-      </div>
-
-      {showEditForm && editingTx && (
-        <TransactionForm
-          isOpen={showEditForm}
-          onClose={() => {
-            setShowEditForm(false)
-            setEditingTx(null)
-          }}
-          onSaved={saved => saved && upsertTransaction(saved)}
-          editTransaction={editingTx}
-        />
+    <div className="space-y-6 max-w-3xl">
+      <header>
+        <h1 className="page-title">Registro attività</h1>
+        <p className="text-[15px] text-muted mt-1.5">Tocca un’azione per modificarla o per tornare a quel momento.</p>
+      </header>
+      {loadFailed && (
+        <div role="alert" className="flex justify-center">
+          <ToastPill error action={{ label: 'Riprova', run: load }}>Registro non aggiornato: caricamento non riuscito.</ToastPill>
+        </div>
       )}
+      {loading ? <ListSkeleton rows={7} /> : history.length === 0 ? !loadFailed && (
+        <p className="py-14 text-center text-[15px] text-muted">Nessuna attività registrata</p>
+      ) : (
+        <ol className="relative">
+          <span className="absolute left-[19px] top-6 bottom-6 w-px bg-outline" aria-hidden="true" />
+          {visible.map((entry, i) => {
+            const Icon = iconFor(entry.type)
+            const undone = entry.is_cancelled
+            const open = selected === entry.id
+            const newer = history.slice(0, i).filter(e => !e.is_cancelled).length
+            const movement = open ? editable(entry) : undefined
+            return (
+              <li key={entry.id} className="relative">
+                <button type="button" disabled={undone} aria-expanded={undone ? undefined : open} onClick={() => setSelected(open ? null : entry.id)}
+                  className="flex items-center gap-4 w-full min-h-[60px] py-2 text-left enabled:cursor-pointer">
+                  <span className={`w-10 h-10 rounded-full border bg-bg flex items-center justify-center shrink-0 ${open ? 'border-fg' : 'border-outline'} ${undone ? 'text-muted' : ''}`}>
+                    <Icon className="w-4 h-4" strokeWidth={1.5} aria-hidden="true" />
+                  </span>
+                  <span className="min-w-0">
+                    <span className={`block text-[15px] font-light [overflow-wrap:anywhere] ${undone ? 'line-through text-muted' : ''}`}>{entry.label}</span>
+                    <span className="block text-xs text-muted">
+                      {shortDay(entry.created_at)}, {new Date(entry.created_at).toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' })}{undone && ' · annullata'}
+                    </span>
+                  </span>
+                </button>
+                {open && (
+                  <div className="flex flex-wrap gap-2 pl-14 pb-3">
+                    {newer > 0 && (
+                      <button type="button" className="pill" onClick={() => { setError(null); setConfirming({ entry, newer }) }}>
+                        <RotateCcw className="w-4 h-4" strokeWidth={1.5} aria-hidden="true" /> Annulla fino a qui
+                      </button>
+                    )}
+                    {movement && (
+                      <button type="button" className="pill" onClick={() => openOperation({ mode: 'edit', movement })}>
+                        <Pencil className="w-4 h-4" strokeWidth={1.5} aria-hidden="true" /> Modifica
+                      </button>
+                    )}
+                    {newer === 0 && !movement && <p className="text-[13px] text-muted">È l’azione più recente: non c’è nulla da annullare dopo.</p>}
+                  </div>
+                )}
+              </li>
+            )
+          })}
+          {hasMore && <div ref={sentinelRef} className="h-px" aria-hidden="true" />}
+        </ol>
+      )}
+
+      <Sheet open={confirming !== null} onClose={() => setConfirming(null)} title="Annulla fino a qui">
+        {confirming && (
+          <div className="space-y-5">
+            <p className="text-[15px]">
+              {confirming.newer === 1 ? 'L’azione più recente verrà annullata' : `Le ${confirming.newer} azioni più recenti verranno annullate`}. Tornerai a subito dopo: <span className="font-medium">{confirming.entry.label}</span>
+            </p>
+            <FormError message={error} />
+            <div className="flex gap-2">
+              <button type="button" className="pill !min-h-[52px]" onClick={() => setConfirming(null)}>Lascia così</button>
+              <button type="button" className="pill-main flex-1" disabled={busy} onClick={restore}>{busy ? 'Ripristino…' : 'Annulla azioni'}</button>
+            </div>
+          </div>
+        )}
+      </Sheet>
     </div>
   )
 }
