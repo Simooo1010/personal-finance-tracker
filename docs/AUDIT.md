@@ -49,3 +49,7 @@ Relative short references `activity/page.tsx`, `wallets/page.tsx`, etc. in this 
 ## Next action
 
 Approve/amend `docs/SPEC.md`, resolve sandbox/preview access, then execute its build order autonomously. Start with reproducible installation/test infrastructure; address security and financial integrity before micro-optimizations or new features. Owner-only setup is in `SETUP-FOR-OWNER.md`.
+
+## Status on 2026-12-28
+
+Fixed on the ledger branch: A02, A03, A04, A07, A08, A16, A20, the ledger and history reads of A09, the wallet part of A11 and the schema part of A19. Step 2 (PR #21) covers the security findings. AI, analytics, calculator, error-boundary and accessibility findings remain open.

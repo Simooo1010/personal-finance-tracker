@@ -2,7 +2,7 @@ import { createClient as createSupabaseClient } from '@supabase/supabase-js'
 
 /**
  * Service-role client. ONLY use this for the oauth_* bookkeeping tables
- * (supabase_migration_oauth.sql), which hold no financial data and have no
+ * (see supabase/migrations), which hold no financial data and have no
  * RLS policies of their own. Never use this to read wallets/transactions —
  * those must always go through a user-scoped client so RLS keeps doing the
  * authorization work.

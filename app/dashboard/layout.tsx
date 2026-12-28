@@ -4,6 +4,7 @@ import Sidebar from '@/components/Sidebar'
 import BottomNav from '@/components/BottomNav'
 import { WalletProvider } from '@/components/WalletContext'
 import { TransactionsProvider } from '@/components/TransactionsContext'
+import LedgerLoadError from '@/components/LedgerLoadError'
 import { AiProvider } from '@/components/AiContext'
 import { AiChatProvider } from '@/components/ai-chat/AiChatContext'
 import { useSyncExternalStore } from 'react'
@@ -31,6 +32,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
                 <main className={`flex-1 pb-36 sm:pb-12 pt-4 sm:pt-6 lg:ml-64 w-full ${
                   isFullWidth ? 'px-2 sm:px-6 max-w-none' : 'px-6 sm:px-12 max-w-3xl mx-auto'
                 }`}>
+                  <LedgerLoadError />
                   {/* No exit animation and no waiting: the new section replaces the old one at once.
                       It starts at 60% (never 0%) so there is no empty frame between sections. */}
                   <motion.div

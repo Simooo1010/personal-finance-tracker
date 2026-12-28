@@ -77,7 +77,10 @@ Each step is separately reviewable, testable and shippable on a `codex/` branch.
 | 2026-11-04 | Instruction improvements apply to finance app only; no upstream playbook PR | Owner | all |
 | 2026-11-05 | Approved the spec and authorized implementation in Autonomous mode | Owner | all |
 | 2026-11-05 | Use a dedicated test account for ledger data and the owner's account for AI checks with reversible test changes | Owner | 3, 5 |
+| 2026-12-28 | Structural back-end update: versioned schema, local sandbox, atomic ledger writes, tooling for Claude and Codex | Owner | 3, 5 |
+| 2026-12-28 | Deleting a wallet deletes its movements as before, leaves other balances unchanged and can be undone from the history. Provisional until the owner confirms | Agent | 5 |
+| 2026-12-28 | Residual AI write functions: keep the definitions, revoke execution. In production since 2026-12-28 | Owner approved | 5 |
 
-The test account covers existing ledger behavior. Migration replay and schema-level experiments still require an isolated database. For personal-account AI checks, use a disposable conversation and verify cleanup. Plan recovery for AI memory and analysis cache writes before exercising those paths.
+Ledger and schema tests run on the local sandbox (`docs/SANDBOX-BOOTSTRAP.md`), which replaces the dedicated test account. For personal-account AI checks, use a disposable conversation and verify cleanup. Plan recovery for AI memory and analysis cache writes before exercising those paths.
 
-Before the affected implementation, agree what deleting a wallet should do to paired transfers and how it is confirmed, choose whether residual AI RPCs are retained or revoked, and record test device/browser. New features, major schema normalization, or changed debt semantics require a later spec change.
+Still to record: the owner's test device and browser. New features, major schema normalization, or changed debt semantics require a later spec change.

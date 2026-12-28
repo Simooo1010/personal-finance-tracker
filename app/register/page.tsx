@@ -5,7 +5,7 @@ import Link from 'next/link'
 import { motion } from 'framer-motion'
 import { Check } from 'lucide-react'
 import { createClient } from '@/lib/supabaseClient'
-import { createDefaultWallet } from '@/lib/wallets'
+import { ensureDefaultWallet } from '@/lib/wallets'
 
 export default function RegisterPage() {
   const [email, setEmail] = useState('')
@@ -37,7 +37,8 @@ export default function RegisterPage() {
     }
 
     if (data.user) {
-      await createDefaultWallet(data.user.id)
+      // Without a session (email still to confirm) the first sign-in creates the wallet.
+      if (data.session) await ensureDefaultWallet(data.user.id).catch(console.error)
       setIsSuccess(true)
     }
   }

@@ -2,6 +2,7 @@ import type { ReadOnlyDb } from './readonly'
 import { parseTransaction, getTransactionEffect, getWalletBalances } from '@/lib/transactions'
 import type { Transaction } from '@/lib/supabase'
 import type { Wallet } from '@/lib/wallets'
+import { fetchAllPages } from '@/lib/fetchAllPages'
 import { parseSince } from './dates'
 
 /**
@@ -10,28 +11,6 @@ import { parseSince } from './dates'
  * lib/oauth/verifyToken.ts) — every query below relies on RLS to keep users
  * from ever seeing each other's rows; nothing here filters by user_id itself.
  */
-
-// PostgREST caps every response (max-rows, 1000 on Supabase), so a plain
-// select silently drops rows past the cap. Loaders page with .range() over a
-// deterministic order until a short page.
-const PAGE_SIZE = 1000
-const MAX_PAGES = 200
-
-type PageResult<T> = PromiseLike<{ data: T[] | null; error: { message: string } | null }>
-
-async function fetchAllPages<T>(fetchPage: (from: number, to: number) => PageResult<T>, errorPrefix: string): Promise<T[]> {
-  const all: T[] = []
-  for (let page = 0; page < MAX_PAGES; page++) {
-    const from = page * PAGE_SIZE
-    const { data, error } = await fetchPage(from, from + PAGE_SIZE - 1)
-    if (error) throw new Error(`${errorPrefix}: ${error.message}`)
-    const rows = data ?? []
-    all.push(...rows)
-    if (rows.length < PAGE_SIZE) return all
-  }
-  // Never return a silently partial dataset: totals/balances would be wrong.
-  throw new Error(`${errorPrefix}: troppe righe (oltre ${MAX_PAGES * PAGE_SIZE})`)
-}
 
 export async function getWallets(supabase: ReadOnlyDb): Promise<Wallet[]> {
   return fetchAllPages<Wallet>(

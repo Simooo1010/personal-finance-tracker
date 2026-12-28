@@ -3,15 +3,17 @@
 import { useEffect, useState, useMemo } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { Plus, Trash2, Pencil, Check, X, ArrowUpRight, ArrowDownRight, User, FileText, Calendar, Wallet } from 'lucide-react'
-import { parseTransaction, formatDebtTitle, DebtInfo } from '@/lib/transactions'
-import { pushAction } from '@/lib/actionsTracker'
-import { createClient, getLocalUser } from '@/lib/supabaseClient'
+import { parseTransaction } from '@/lib/transactions'
+import { addDebt, deleteMovement, editDebt, toggleDebt } from '@/lib/ledger/actions'
+import { saveAction } from '@/lib/ledger/client'
+import { useLedgerAction } from '@/lib/ledger/useLedgerAction'
+import FormError from '@/components/FormError'
 import { useWallets } from '@/components/WalletContext'
 import { useTransactions } from '@/components/TransactionsContext'
 
 export default function DebtsPage() {
-  const { wallets, walletMap, defaultWallet, hasMultipleWallets } = useWallets()
-  const supabase = createClient()
+  const { wallets, walletMap, defaultWallet, hasMultipleWallets, loading: walletsLoading, error: walletsError } = useWallets()
+  const { busy: saving, error, setError, run } = useLedgerAction()
   const { transactions, loading: txLoading, refetch: fetchTransactions } = useTransactions()
   const [loading, setLoading] = useState(true)
 
@@ -26,7 +28,6 @@ export default function DebtsPage() {
   const [wallet, setWallet] = useState<string>(defaultWallet)
   const [createdAt, setCreatedAt] = useState('')
   const [debtType, setDebtType] = useState<'to_me' | 'by_me'>('to_me') // to_me: Mi devono; by_me: Devo a
-  const [saving, setSaving] = useState(false)
 
   // Deletion confirmation
   const [confirmDeleteDebt, setConfirmDeleteDebt] = useState<any | null>(null)
@@ -52,7 +53,7 @@ export default function DebtsPage() {
         }
       })
       .filter(item => item.isDebt && item.debtInfo !== null)
-  }, [transactions])
+  }, [transactions, defaultWallet])
 
   // Summaries
   const totalToRedeem = useMemo(() => {
@@ -79,6 +80,7 @@ export default function DebtsPage() {
   }
 
   const openAddForm = () => {
+    setError(null)
     setEditingId(null)
     setPerson('')
     setDesc('')
@@ -91,6 +93,7 @@ export default function DebtsPage() {
 
   const openEditForm = (debt: typeof debtsList[0]) => {
     if (!debt.debtInfo) return
+    setError(null)
     setEditingId(debt.id)
     setPerson(debt.debtInfo.person)
     setDesc(debt.debtInfo.desc)
@@ -103,59 +106,23 @@ export default function DebtsPage() {
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault()
-    if (!person.trim() || !amount || parseFloat(amount) <= 0 || !createdAt) return
-    
-    setSaving(true)
-    const user = await getLocalUser(supabase)
-    const formattedTitle = formatDebtTitle({
-      type: debtType,
+    const value = parseFloat(amount)
+    if (!person.trim() || !(value > 0) || !createdAt) return
+    const input = {
+      debtType,
       person: person.trim(),
       desc: desc.trim() || 'Debito',
-      status: 'active' // Newly created or edited from form defaults to active unless completed otherwise
-    }, wallet)
-
-    // A debt to me (lending) acts as an expense in DB, debt I owe (borrowing) acts as an income in DB
-    const dbType = debtType === 'to_me' ? 'expense' : 'income'
-
-    const payload = {
-      title: formattedTitle,
-      amount: parseFloat(amount),
-      type: dbType,
+      amount: value,
+      wallet,
       created_at: new Date(createdAt).toISOString(),
-      user_id: user?.id
+    }
+    const original = editingId ? transactions.find(t => t.id === editingId) : null
+    if (original === undefined) {
+      setError('Questo debito non esiste più. Chiudi e ricarica la pagina.')
+      return
     }
 
-    if (editingId) {
-      const originalTx = transactions.find(t => t.id === editingId)
-      const existing = debtsList.find(d => d.id === editingId)
-      const existingStatus = existing?.debtInfo?.status || 'active'
-      const updatedTitle = formatDebtTitle({
-        type: debtType,
-        person: person.trim(),
-        desc: desc.trim() || 'Debito',
-        status: existingStatus
-      }, wallet)
-      
-      const { data } = await supabase.from('transactions').update({
-        title: updatedTitle,
-        amount: parseFloat(amount),
-        type: dbType,
-        created_at: new Date(createdAt).toISOString()
-      }).eq('id', editingId).select()
-
-      if (data && data[0] && originalTx) {
-        const label = `Modificato debito "${desc.trim() || 'Debito'}" (${person.trim()})`
-        pushAction('edit_debt', label, originalTx, data[0])
-      }
-    } else {
-      const { data } = await supabase.from('transactions').insert(payload).select()
-      if (data && data[0]) {
-        const label = `Aggiunto debito "${desc.trim() || 'Debito'}" (${person.trim()})`
-        pushAction('add_debt', label, { id: data[0].id }, data[0])
-      }
-    }
-
-    setSaving(false)
+    if (!await run(() => saveAction(original ? editDebt(original, input) : addDebt(input)))) return
     setIsOpen(false)
     fetchTransactions()
   }
@@ -163,59 +130,20 @@ export default function DebtsPage() {
   const handleDelete = (id: string) => {
     const debt = debtsList.find(d => d.id === id)
     if (debt) {
+      setError(null)
       setConfirmDeleteDebt(debt)
     }
   }
 
   const executeDeleteDebt = async () => {
     if (!confirmDeleteDebt) return
-    const debt = confirmDeleteDebt
+    if (!await run(() => saveAction(deleteMovement(confirmDeleteDebt.transaction)))) return
     setConfirmDeleteDebt(null)
-    setLoading(true)
-
-    const txToDelete = transactions.find(t => t.id === debt.id)
-    if (!txToDelete) {
-      setLoading(false)
-      return
-    }
-
-    try {
-      const { error } = await supabase.from('transactions').delete().eq('id', debt.id)
-      if (!error) {
-        const label = `Eliminato debito "${debt.debtInfo?.desc}" (${debt.debtInfo?.person})`
-        pushAction('delete_debt', label, txToDelete, { id: debt.id })
-        fetchTransactions()
-      }
-    } catch (e) {
-      console.error(e)
-      alert("Errore durante l'eliminazione del debito.")
-    } finally {
-      setLoading(false)
-    }
+    fetchTransactions()
   }
 
   const handleToggleStatus = async (debt: typeof debtsList[0]) => {
-    if (!debt.debtInfo) return
-    const newStatus = debt.debtInfo.status === 'active' ? 'completed' : 'active'
-    
-    const updatedTitle = formatDebtTitle({
-      ...debt.debtInfo,
-      status: newStatus
-    }, debt.wallet)
-
-    const originalTx = transactions.find(t => t.id === debt.id)
-
-    const { data } = await supabase.from('transactions').update({
-      title: updatedTitle
-    }).eq('id', debt.id).select()
-
-    if (data && data[0] && originalTx) {
-      const actionLabel = newStatus === 'completed'
-        ? `Riscattato debito "${debt.debtInfo.desc}" (${debt.debtInfo.person})`
-        : `Ripristinato debito "${debt.debtInfo.desc}" (${debt.debtInfo.person})`
-      pushAction('toggle_debt', actionLabel, originalTx, data[0])
-      fetchTransactions()
-    }
+    if (await run(() => saveAction(toggleDebt(debt.transaction, defaultWallet)))) fetchTransactions()
   }
 
   const fmt = (n: number) => n.toLocaleString('it-IT', { minimumFractionDigits: 2 })
@@ -284,6 +212,8 @@ export default function DebtsPage() {
           </p>
         </motion.div>
       </div>
+
+      {!isOpen && !confirmDeleteDebt && <FormError message={error} />}
 
       {/* Tabs Selection */}
       <div className="flex gap-6 border-b border-border/10 pb-3 overflow-x-auto scrollbar-none">
@@ -365,6 +295,7 @@ export default function DebtsPage() {
                       {/* Toggle status / redeem button */}
                       <button
                         onClick={() => handleToggleStatus(debt)}
+                        disabled={saving}
                         className={`w-9 h-9 flex items-center justify-center rounded-full border border-border/10 t cursor-pointer ${
                           isCompleted
                             ? 'bg-elevated text-muted hover:text-fg'
@@ -562,11 +493,13 @@ export default function DebtsPage() {
                   </div>
                 </div>
 
+                <FormError message={error ?? (walletsError ? 'Portafogli non caricati: riprova prima di salvare.' : null)} />
+
                 {/* Submit */}
                 <motion.button
                   whileTap={{ scale: 0.98 }}
                   type="submit"
-                  disabled={saving || !person.trim() || !amount || !createdAt}
+                  disabled={saving || walletsLoading || walletsError || !person.trim() || !amount || !createdAt}
                   className={`w-full py-3.5 rounded-full text-xs tracking-widest uppercase font-medium t disabled:opacity-40 shadow-sm text-bg ${
                     debtType === 'to_me' ? 'bg-income' : 'bg-expense'
                   }`}
@@ -611,6 +544,8 @@ export default function DebtsPage() {
                 </p>
               </div>
 
+              <FormError message={error} />
+
               <div className="flex gap-3">
                 <button
                   onClick={() => setConfirmDeleteDebt(null)}
@@ -620,7 +555,8 @@ export default function DebtsPage() {
                 </button>
                 <button
                   onClick={executeDeleteDebt}
-                  className="flex-1 py-2.5 bg-expense text-bg text-xs tracking-wider uppercase font-semibold rounded-full hover:bg-expense/90 t cursor-pointer"
+                  disabled={saving}
+                  className="disabled:opacity-40 flex-1 py-2.5 bg-expense text-bg text-xs tracking-wider uppercase font-semibold rounded-full hover:bg-expense/90 t cursor-pointer"
                 >
                   Elimina
                 </button>
