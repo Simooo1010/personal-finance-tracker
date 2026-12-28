@@ -4,6 +4,21 @@ A running log of design decisions, newest first. A decision taken in chat is wri
 
 ## 2026-12-28
 
+### Livello on every screen (preview branch, not merged)
+
+- **One sheet for every operation.** Entrata, Uscita, Debito and Trasferimento share it: first the amount on a built-in keypad, then the details. Replaces separate forms and the calculator page.
+- **Every save can be undone from the toast.** Undo saves the inverse action as a new history entry, so history is never rewritten. Old transfers with only one half cannot be expressed that way and get no undo there.
+- **Same navigation for everyone:** Home, Movimenti, +, Analisi, Debiti. Attività was a second list of movements, so it now redirects to Movimenti. Portafogli opens from Home or the sidebar. A menu on Home holds theme, Portafogli and Esci; phones had no way to sign out.
+- **The full liquid is on Home only;** other pages sink into a 40 px strip. The level compares the balance with the highest of the last 90 days, counting the one the window opens with.
+- **Deleting takes two gestures:** two taps within 3 seconds, or swipe and tap. Bulk delete goes one by one, stops at the first failure and says how many were deleted.
+- **Transfer by dragging one tank onto another.** “Sposta” does the same from the keyboard.
+- **Analisi is computed by pure, tested functions** (`lib/analytics.ts`): whole days including today, bars grouped by day, week or month so a long range stays readable.
+- **“Annulla fino a qui” in the log says how many actions it undoes** and asks first. The chosen action is kept.
+- **The connector consent screen lists everything it can read,** chat, AI memory and activity log included.
+- **Deviation from the spec:** text on solid green or red follows `text-bg` instead of always black, because black on the darker light-theme fills is not readable enough.
+
+### Ledger
+
 - **A failed save is said next to the button that caused it**, in the open form, with the draft kept (`FormError`: `expense` text on a 10% tint, announced by screen readers). Replaces closing the form as if it had worked.
 - **A failed load shows a bar with “Riprova” above every section** (`LedgerLoadError`), so a missing connection is not read as a zero balance.
 - **Deleting from Attività asks for a second tap**, like Transazioni already did.
@@ -54,5 +69,4 @@ A running log of design decisions, newest first. A decision taken in chat is wri
 
 ## Open
 
-- Move the remaining analytics amounts and the calculator to `font-display`.
 - Enforce the AI allowlist on the server routes; stop the `/dashboard/ai-chat` reload redirect.

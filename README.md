@@ -128,4 +128,4 @@ declares; ChatGPT will walk you through the same login/consent step.
 
 ## UI: "Livello"
 
-The interface follows the Livello design spec: the balance is a level. `components/Liquid.tsx` draws the animated liquid (full on Home, a 40 px strip on other screens), `lib/level.ts` computes the level from the 90-day peak balance, and `components/Flow.tsx` draws the income/spent/kept diagram on Analisi. Motion respects `prefers-reduced-motion`. Tokens and rules: `docs/DESIGN-SYSTEM.md`. Implementation progress and open parts: `MEMORY.md`.
+The balance is a level: `components/Liquid.tsx` draws it in full on Home and as a 40 px strip elsewhere, and `lib/level.ts` computes it from the 90-day peak. Tokens, components and rules are in `docs/DESIGN-SYSTEM.md`, the reasons in `docs/DECISIONS.md`.
