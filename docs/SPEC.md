@@ -79,7 +79,7 @@ Each step is separately reviewable, testable and shippable on a `codex/` branch.
 | 2026-11-05 | Use a dedicated test account for ledger data and the owner's account for AI checks with reversible test changes | Owner | 3, 5 |
 | 2026-12-28 | Structural back-end update: versioned schema, local sandbox, atomic ledger writes, tooling for Claude and Codex | Owner | 3, 5 |
 | 2026-12-28 | Deleting a wallet deletes its movements as before, leaves other balances unchanged and can be undone from the history. Provisional until the owner confirms | Agent | 5 |
-| 2026-12-28 | Residual AI write functions: keep the definitions, revoke execution. Applies when the owner approves the production migration | Agent | 5 |
+| 2026-12-28 | Residual AI write functions: keep the definitions, revoke execution. In production since 2026-12-28 | Owner approved | 5 |
 
 Ledger and schema tests run on the local sandbox (`docs/SANDBOX-BOOTSTRAP.md`), which replaces the dedicated test account. For personal-account AI checks, use a disposable conversation and verify cleanup. Plan recovery for AI memory and analysis cache writes before exercising those paths.
 
