@@ -14,7 +14,7 @@ Verified 2026-11-04. Metadata only; no secret values or financial rows are store
 
 ## Live schema drift
 
-Resolved in the repository on 2026-12-28: `supabase/migrations/` reproduces production exactly (checked by comparing both catalogs), including the objects below. Revoking the two functions waits for the owner's approval. The rest of this section is the 2026-11-04 snapshot.
+Resolved in the repository on 2026-12-28: `supabase/migrations/` reproduces production exactly (checked by comparing both catalogs), including the objects below. The two functions were revoked in production on 2026-12-28. The rest of this section is the 2026-11-04 snapshot.
 
 Source rollback #17 removed application AI writing code. Live public metadata still contains `ai_write_requests`, `create_ai_transaction_once(uuid,text,numeric,text,timestamptz)`, and `execute_ai_write_once(uuid,jsonb)`. Both functions are SECURITY DEFINER, executable by `authenticated`, not by `anon`; their definitions check `auth.uid()` and scope records to that user. This is residual capability/schema drift, not evidence of anonymous or cross-user access. Neither was invoked. They are absent from current repository SQL migrations and need an explicit retained/revoked capability decision in SPEC step 2.
 

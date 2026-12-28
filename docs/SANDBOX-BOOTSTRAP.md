@@ -20,10 +20,10 @@ Each release needs the owner's explicit approval. Take a backup first (Supabase 
 
 ### The 2026-12-28 migrations
 
-Neither changes existing rows. The previous version of the app keeps working with both applied, so rolling back the app needs no database change.
+Applied to production on 2026-12-28 through the Supabase connector. It records its own timestamp, so the files were renamed to match; after using it, always do the same. Neither changes existing rows. The previous version of the app keeps working with both applied, so rolling back the app needs no database change.
 
-- `20261228200000_harden_access_and_indexes.sql`: signed-out access removed, two unused AI write functions no longer callable, faster ownership checks, missing indexes. To give back a function: `GRANT EXECUTE ON FUNCTION ... TO authenticated`.
-- `20261228200100_ledger_functions.sql`: adds the functions the new app saves with. To remove them, first roll back the app.
+- `20261228204542_harden_access_and_indexes.sql`: signed-out access removed, two unused AI write functions no longer callable, faster ownership checks, missing indexes. To give back a function: `GRANT EXECUTE ON FUNCTION ... TO authenticated`.
+- `20261228210309_ledger_functions.sql`: adds the functions the new app saves with. To remove them, first roll back the app.
 
 ## Representative performance fixtures
 

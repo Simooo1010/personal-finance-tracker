@@ -52,4 +52,4 @@ Approve/amend `docs/SPEC.md`, resolve sandbox/preview access, then execute its b
 
 ## Status on 2026-12-28
 
-Fixed on the ledger branch: A02, A03, A04, A07, A08, A16, A20, the ledger and history reads of A09, the wallet part of A11 and the schema part of A19 (its two function revocations wait for production approval). Step 2 (PR #21) covers the security findings. AI, analytics, calculator, error-boundary and accessibility findings remain open.
+Fixed on the ledger branch: A02, A03, A04, A07, A08, A16, A20, the ledger and history reads of A09, the wallet part of A11 and the schema part of A19. Step 2 (PR #21) covers the security findings. AI, analytics, calculator, error-boundary and accessibility findings remain open.
