@@ -6,9 +6,11 @@ import { motion, AnimatePresence } from 'framer-motion'
 import { X, Calculator as CalcIcon, TrendingUp, TrendingDown } from 'lucide-react'
 import Calculator from './Calculator'
 import { Transaction } from '@/lib/supabase'
-import { createClient, getLocalUser } from '@/lib/supabaseClient'
-import { parseTransaction, formatDebtTitle } from '@/lib/transactions'
-import { pushAction } from '@/lib/actionsTracker'
+import { parseTransaction } from '@/lib/transactions'
+import { addMovement, editMovement } from '@/lib/ledger/actions'
+import { saveAction } from '@/lib/ledger/client'
+import { useLedgerAction } from '@/lib/ledger/useLedgerAction'
+import FormError from '@/components/FormError'
 import { useWallets } from '@/components/WalletContext'
 
 interface TransactionFormProps {
@@ -22,15 +24,14 @@ interface TransactionFormProps {
 export default function TransactionForm({
   isOpen, onClose, onSaved, editTransaction, defaultType = 'income',
 }: TransactionFormProps) {
-  const { wallets, defaultWallet, hasMultipleWallets } = useWallets()
-  const supabase = createClient()
+  const { wallets, defaultWallet, hasMultipleWallets, loading: walletsLoading, error: walletsError } = useWallets()
+  const { busy: saving, error, setError, run } = useLedgerAction()
   const [title,    setTitle]    = useState('')
   const [amount,   setAmount]   = useState('')
   const [type,     setType]     = useState<'income' | 'expense'>(defaultType)
   const [wallet,   setWallet]   = useState<string>(defaultWallet)
   const [createdAt, setCreatedAt] = useState('')
   const [showCalc, setShowCalc] = useState(false)
-  const [saving,   setSaving]   = useState(false)
   const [mounted,  setMounted]  = useState(false)
   const [isMobile, setIsMobile] = useState(true)
 
@@ -44,11 +45,12 @@ export default function TransactionForm({
   // Initialize form when editing changes or opening
   useEffect(() => {
     if (isOpen) {
+      setError(null)
       if (editTransaction) {
-        const parsed = parseTransaction(editTransaction)
+        const parsed = parseTransaction(editTransaction, defaultWallet)
          
         setWallet(parsed.wallet)
-        setTitle(parsed.cleanTitle)
+        setTitle(parsed.debtInfo?.desc ?? parsed.cleanTitle)
         setAmount(editTransaction.amount?.toString() || '')
         setType(editTransaction.type)
         setCreatedAt(formatForInput(editTransaction.created_at))
@@ -61,7 +63,7 @@ export default function TransactionForm({
         setCreatedAt(formatForInput())
       }
     }
-  }, [isOpen, editTransaction, defaultType, defaultWallet])
+  }, [isOpen, editTransaction, defaultType, defaultWallet, setError])
 
   useEffect(() => {
      
@@ -85,65 +87,19 @@ export default function TransactionForm({
   }, [isOpen, mounted])
 
   const handleSave = async () => {
-    if (!title.trim() || !amount || parseFloat(amount) <= 0) return
-    setSaving(true)
-    
-    // Append the tag to the title or preserve debt format
-    let finalTitle = ''
-    if (editTransaction && editTransaction.title.startsWith('[DEBT:')) {
-      const parsed = parseTransaction(editTransaction)
-      if (parsed.isDebt && parsed.debtInfo) {
-        finalTitle = formatDebtTitle({
-          type: parsed.debtInfo.type,
-          person: parsed.debtInfo.person,
-          desc: title.trim(),
-          status: parsed.debtInfo.status
-        }, wallet)
-      } else {
-        finalTitle = title.trim() + ` [${wallet}]`
-      }
-    } else {
-      finalTitle = title.trim() + ` [${wallet}]`
-    }
+    const value = parseFloat(amount)
+    if (!title.trim() || !(value > 0) || !createdAt) return
+    const input = { title: title.trim(), amount: value, type, wallet, created_at: new Date(createdAt).toISOString() }
 
-    const user = await getLocalUser(supabase)
-    const payload = { 
-      title: finalTitle, 
-      amount: parseFloat(amount), 
-      type,
-      created_at: new Date(createdAt).toISOString(),
-      user_id: user?.id
-    }
-    
     let saved: Transaction | undefined
-    if (editTransaction) {
-      const { data } = await supabase.from('transactions').update(payload).eq('id', editTransaction.id).select()
-      if (data && data[0]) {
-        saved = data[0]
-        const parsed = parseTransaction(editTransaction)
-        const typeKey = parsed.isDebt ? 'edit_debt' : 'edit_transaction'
-        const label = parsed.isDebt
-          ? `Modificato debito "${title.trim()}" (${parsed.debtInfo?.person})`
-          : `Modificata transazione "${title.trim()}" (€${parseFloat(amount).toFixed(2)})`
-        pushAction(typeKey, label, editTransaction, data[0])
-      }
-    } else {
-      const { data } = await supabase.from('transactions').insert(payload).select()
-      if (data && data[0]) {
-        saved = data[0]
-        const parsed = parseTransaction(data[0])
-        const typeKey = parsed.isDebt ? 'add_debt' : 'add_transaction'
-        const label = parsed.isDebt
-          ? `Aggiunto debito "${title.trim()}" (${parsed.debtInfo?.person})`
-          : `Aggiunta transazione "${title.trim()}" (€${parseFloat(amount).toFixed(2)})`
-        pushAction(typeKey, label, { id: data[0].id }, data[0])
-      }
-    }
-    setSaving(false)
+    const ok = await run(async () => {
+      const action = editTransaction ? editMovement(editTransaction, input) : addMovement(input)
+      saved = (await saveAction(action))[0]
+    })
+    // On failure the form stays open with everything the user typed.
+    if (!ok) return
     onSaved(saved)
     onClose()
-    setTitle('')
-    setAmount('')
   }
 
   if (!mounted) return null
@@ -293,11 +249,15 @@ export default function TransactionForm({
               </div>
             </div>
 
+            <div className="mb-4 empty:hidden">
+              <FormError message={error ?? (walletsError ? 'Portafogli non caricati: riprova prima di salvare.' : null)} />
+            </div>
+
             {/* CTA */}
             <motion.button
               whileTap={{ scale: 0.98 }}
               onClick={handleSave}
-              disabled={saving || !title.trim() || !amount || !createdAt}
+              disabled={saving || walletsLoading || walletsError || !title.trim() || !amount || !createdAt}
               className={`w-full py-3.5 rounded-full text-xs tracking-widest uppercase font-medium t disabled:opacity-40 shadow-sm ${
                 type === 'income' ? 'bg-income text-bg' : 'bg-expense text-bg'
               }`}

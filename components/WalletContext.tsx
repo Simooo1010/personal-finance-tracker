@@ -11,6 +11,8 @@ interface WalletContextType {
   defaultWallet: string
   hasMultipleWallets: boolean
   loading: boolean
+  /** The last load failed: until a retry works, new movements could land in the wrong wallet. */
+  error: boolean
   refetchWallets: () => Promise<void>
 }
 
@@ -21,26 +23,34 @@ const WalletContext = createContext<WalletContextType>({
   defaultWallet: 'generale',
   hasMultipleWallets: false,
   loading: true,
+  error: false,
   refetchWallets: async () => {},
 })
 
 export function WalletProvider({ children }: { children: ReactNode }) {
   const [wallets, setWallets] = useState<Wallet[]>([])
   const [loading, setLoading] = useState(true)
+  const [error, setError] = useState(false)
   const [userId, setUserId] = useState<string | null>(null)
 
   useEffect(() => {
     const supabase = createClient()
     getLocalUser(supabase).then((user) => {
       if (user) setUserId(user.id)
+      else setLoading(false)
     })
   }, [])
 
   const fetchWallets = useCallback(async () => {
     if (!userId) return
-    const data = await getUserWallets(userId)
-    setWallets(data)
-    setLoading(false)
+    try {
+      setWallets(await getUserWallets(userId))
+      setError(false)
+    } catch {
+      setError(true)
+    } finally {
+      setLoading(false)
+    }
   }, [userId])
 
   useEffect(() => {
@@ -63,6 +73,7 @@ export function WalletProvider({ children }: { children: ReactNode }) {
       defaultWallet,
       hasMultipleWallets,
       loading,
+      error,
       refetchWallets: fetchWallets,
     }}>
       {children}

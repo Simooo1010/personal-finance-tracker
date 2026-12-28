@@ -2,6 +2,13 @@
 
 A running log of design decisions, newest first. A decision taken in chat is written here the same day. Each line: what was decided, why, what it replaced. The design system itself is in [`DESIGN-SYSTEM.md`](./DESIGN-SYSTEM.md).
 
+## 2026-12-28
+
+- **A failed save is said next to the button that caused it**, in the open form, with the draft kept (`FormError`: `expense` text on a 10% tint, announced by screen readers). Replaces closing the form as if it had worked.
+- **A failed load shows a bar with “Riprova” above every section** (`LedgerLoadError`), so a missing connection is not read as a zero balance.
+- **Deleting from Attività asks for a second tap**, like Transazioni already did.
+- **The history’s edit button appears only when the movement still exists** and opens its current values. Transfers are edited from their own form.
+
 ## 2026-10-31 (night)
 
 - **Independent review fixes.** (1) The first paint no longer shows a dimmed, shifted page: the 60% start state and the inner slides were written into the server HTML and stayed until JavaScript loaded. The layout now skips its start state during the first render (`useSyncExternalStore`: false on the server and during hydration), and the page blocks' small slides were removed, so only later section changes ease in. (2) The inline theme script also sets the browser bar colour, so it is right after a reload in light mode. (3) A theme change in one tab reaches the other open tabs (`storage` event). (4) `proxy.ts` validates the session with Supabase only on `/login` and `/register`, so a session revoked elsewhere no longer bounces people to the dashboard; all other navigation stays network-free. (5) Muted icons are `muted/80` (see above).
@@ -43,4 +50,3 @@ A running log of design decisions, newest first. A decision taken in chat is wri
 
 - Move the remaining analytics amounts and the calculator to `font-display`.
 - Enforce the AI allowlist on the server routes; stop the `/dashboard/ai-chat` reload redirect.
-- Pre-existing lint errors in `app/oauth/authorize/page.tsx` (`react-hooks/immutability`) and `migrate_actions.js` (`no-require-imports`), untouched here.

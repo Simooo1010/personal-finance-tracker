@@ -148,9 +148,9 @@ Use unless the spec says otherwise.
 - **Framework:** Next.js (App Router) + TypeScript strict.
 - **Hosting:** Vercel — preview deployment per branch, production = `main`.
 - **Repo:** GitHub, accessed by Claude through the GitHub tools.
-- **Dev environment:** this checkout uses Codex on Windows; owner tests previews on the device. Follow the actual sandbox/network permission boundaries.
+- **Dev environment:** Claude Code in the cloud and Codex on Windows; owner tests previews on the device. Follow the actual sandbox/network permission boundaries.
 - **Tests:** Vitest for all pure logic.
-- **Commands:** `npm run lint`, `npm run build`, `npm test`, `npm run dev` (sandbox only).
+- **Commands:** `npm run verify`, `npm run test:db`, `npm run build`, `npm run sandbox:dev`.
 - **Secrets:** cloud environment variables (sandbox) + Vercel env vars (Preview + Production). Never `NEXT_PUBLIC_` on a secret.
 
 ---

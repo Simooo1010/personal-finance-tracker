@@ -6,11 +6,14 @@ import { motion, AnimatePresence } from 'framer-motion'
 import { ArrowLeftRight, ArrowRight, Pencil, Trash2, X, Info, Plus } from 'lucide-react'
 import { Transaction } from '@/lib/supabase'
 import { getWalletBalances, parseTransaction } from '@/lib/transactions'
-import { pushAction } from '@/lib/actionsTracker'
+import { addTransfer, deleteTransfer, editTransfer, findTransferDestination, type TransferPair } from '@/lib/ledger/actions'
+import { deleteWallet, saveAction } from '@/lib/ledger/client'
+import { useLedgerAction } from '@/lib/ledger/useLedgerAction'
+import FormError from '@/components/FormError'
 import { createClient, getLocalUser } from '@/lib/supabaseClient'
 import { useWallets } from '@/components/WalletContext'
 import { useTransactions } from '@/components/TransactionsContext'
-import { createWallet, updateWallet, deleteWallet } from '@/lib/wallets'
+import { createWallets, nextPosition, updateWallet } from '@/lib/wallets'
 
 export default function WalletsPage() {
   const { wallets, walletMap, defaultWallet, walletSlugs, refetchWallets } = useWallets()
@@ -20,7 +23,7 @@ export default function WalletsPage() {
   const [transferAmount, setTransferAmount] = useState('')
   const [sourceWallet, setSourceWallet] = useState<string>('')
   const [destWallet, setDestWallet] = useState<string>('')
-  const [submitting, setSubmitting] = useState(false)
+  const { busy, error, setError, run } = useLedgerAction()
 
   const [showOnboarding, setShowOnboarding] = useState(false)
   const [hasCheckedOnboarding, setHasCheckedOnboarding] = useState(false)
@@ -30,7 +33,6 @@ export default function WalletsPage() {
   const [editingWalletId, setEditingWalletId] = useState<string | null>(null)
   const [newWalletName, setNewWalletName] = useState('')
   const [newWalletDesc, setNewWalletDesc] = useState('')
-  const [addingWallet, setAddingWallet] = useState(false)
   const [confirmDeleteWallet, setConfirmDeleteWallet] = useState<{ id: string, name: string } | null>(null)
 
   useEffect(() => {
@@ -50,70 +52,52 @@ export default function WalletsPage() {
   }
 
   const setupPresetWallets = async () => {
-    setLoading(true)
-    try {
+    const ok = await run(async () => {
       const user = await getLocalUser(supabase)
-      if (user) {
-        await createWallet(user.id, { slug: 'busta', name: '✉️ Busta', description: 'Denaro liquido protetto e archiviato', position: 1 })
-        await createWallet(user.id, { slug: 'fuori', name: '✈️ Fuori', description: 'Denaro in tasca o portafoglio fisico', position: 2 })
-        await createWallet(user.id, { slug: 'apple', name: '🍎 Apple Account', description: 'Credito digitale account Apple', position: 3 })
-        await createWallet(user.id, { slug: 'postepay', name: '💳 Postepay', description: 'Carta prepagata Poste Italiane', position: 4 })
-        await refetchWallets()
-      }
-    } catch (e) {
-      console.error(e)
-    } finally {
-      dismissOnboarding()
-      setLoading(false)
-    }
+      if (!user) throw new Error('Signed out')
+      await createWallets(user.id, [
+        { slug: 'busta', name: '✉️ Busta', description: 'Denaro liquido protetto e archiviato', position: 1 },
+        { slug: 'fuori', name: '✈️ Fuori', description: 'Denaro in tasca o portafoglio fisico', position: 2 },
+        { slug: 'apple', name: '🍎 Apple Account', description: 'Credito digitale account Apple', position: 3 },
+        { slug: 'postepay', name: '💳 Postepay', description: 'Carta prepagata Poste Italiane', position: 4 },
+      ])
+    })
+    if (!ok) return
+    dismissOnboarding()
+    refetchWallets()
   }
 
   const handleSaveWallet = async (e: React.FormEvent) => {
     e.preventDefault()
-    if (!newWalletName.trim()) return
-    setAddingWallet(true)
-    try {
-      if (editingWalletId) {
-        await updateWallet(editingWalletId, {
-          name: newWalletName.trim(),
-          description: newWalletDesc.trim() || null
-        })
-      } else {
-        const user = await getLocalUser(supabase)
-        if (user) {
-          const slug = newWalletName.toLowerCase().trim().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)+/g, '')
-          if (!slug) {
-            alert('Nome portafoglio non valido')
-            setAddingWallet(false)
-            return
-          }
-          if (wallets.some(w => w.slug === slug)) {
-            alert('Esiste già un portafoglio con questo nome o con un nome simile')
-            setAddingWallet(false)
-            return
-          }
-          await createWallet(user.id, {
-            slug,
-            name: newWalletName.trim(),
-            description: newWalletDesc.trim() || null,
-            position: wallets.length
-          })
-        }
-      }
-      await refetchWallets()
-      setNewWalletName('')
-      setNewWalletDesc('')
-      setEditingWalletId(null)
-      setShowAddWalletModal(false)
-    } catch (err) {
-      console.error(err)
-      alert("Errore durante il salvataggio del portafoglio.")
-    } finally {
-      setAddingWallet(false)
+    const name = newWalletName.trim()
+    if (!name) return
+    const description = newWalletDesc.trim() || null
+    const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)+/g, '')
+    if (!editingWalletId && !slug) {
+      setError('Nome portafoglio non valido.')
+      return
     }
+    if (!editingWalletId && wallets.some(w => w.slug === slug)) {
+      setError('Esiste già un portafoglio con questo nome o con un nome simile.')
+      return
+    }
+
+    const ok = await run(async () => {
+      if (editingWalletId) return updateWallet(editingWalletId, { name, description })
+      const user = await getLocalUser(supabase)
+      if (!user) throw new Error('Signed out')
+      await createWallets(user.id, [{ slug, name, description, position: nextPosition(wallets) }])
+    })
+    if (!ok) return
+    setNewWalletName('')
+    setNewWalletDesc('')
+    setEditingWalletId(null)
+    setShowAddWalletModal(false)
+    refetchWallets()
   }
 
   const handleEditWalletClick = (w: any) => {
+    setError(null)
     setEditingWalletId(w.id)
     setNewWalletName(w.name)
     setNewWalletDesc(w.description || '')
@@ -122,30 +106,13 @@ export default function WalletsPage() {
 
   const handleDeleteWallet = async () => {
     if (!confirmDeleteWallet) return
-    setLoading(true)
-    try {
-      const walletToDel = wallets.find(w => w.id === confirmDeleteWallet.id)
-      if (walletToDel) {
-        const txToDelete = transactions.filter(t => parseTransaction(t, defaultWallet).wallet === walletToDel.slug)
-        if (txToDelete.length > 0) {
-          await supabase.from('transactions').delete().in('id', txToDelete.map(t => t.id))
-        }
-        await deleteWallet(confirmDeleteWallet.id)
-        await refetchWallets()
-        await fetchTransactions()
-      }
-    } catch (err) {
-      console.error(err)
-    } finally {
-      setConfirmDeleteWallet(null)
-      setLoading(false)
-    }
+    if (!await run(() => deleteWallet(confirmDeleteWallet.id))) return
+    setConfirmDeleteWallet(null)
+    refetchWallets()
+    fetchTransactions()
   }
 
-  const [editingTransfer, setEditingTransfer] = useState<{
-    sourceTx: Transaction
-    destTx?: Transaction
-  } | null>(null)
+  const [editingTransfer, setEditingTransfer] = useState<TransferPair | null>(null)
   const [editSourceWallet, setEditSourceWallet] = useState<string>('')
   const [editDestWallet, setEditDestWallet] = useState<string>('')
   const [editAmount, setEditAmount] = useState('')
@@ -160,10 +127,7 @@ export default function WalletsPage() {
     }
   }, [wallets, sourceWallet, destWallet])
 
-  const [confirmDeleteTransfer, setConfirmDeleteTransfer] = useState<{
-    sourceTx: Transaction
-    destTx?: Transaction
-  } | null>(null)
+  const [confirmDeleteTransfer, setConfirmDeleteTransfer] = useState<TransferPair | null>(null)
 
   useEffect(() => {
     if (!txLoading) setLoading(false)
@@ -177,47 +141,17 @@ export default function WalletsPage() {
     if (isNaN(amt) || amt <= 0) return
 
     if (sourceWallet === destWallet) {
-      alert("Seleziona due portafogli differenti.")
+      setError('Seleziona due portafogli differenti.')
+      return
+    }
+    if ((balances[sourceWallet] || 0) < amt) {
+      setError(`Fondi insufficienti in ${walletMap[sourceWallet] || sourceWallet}. Disponibili: €${fmt(balances[sourceWallet] || 0)}`)
       return
     }
 
-    if (balances[sourceWallet] < amt) {
-      alert(`Fondi insufficienti in ${walletMap[sourceWallet] || sourceWallet}. Disponibili: €${fmt(balances[sourceWallet])}`)
-      return
-    }
-
-    setSubmitting(true)
-    const nowStr = new Date().toISOString()
-
-    const user = await getLocalUser(supabase)
-    const sourceTx = {
-      user_id: user?.id,
-      title: `Spostamento ${walletMap[sourceWallet] || sourceWallet} ➔ ${walletMap[destWallet] || destWallet} [${sourceWallet}-transfer]`,
-      amount: amt,
-      type: 'expense' as const,
-      created_at: nowStr
-    }
-
-    const destTx = {
-      user_id: user?.id,
-      title: `Spostamento ${walletMap[sourceWallet] || sourceWallet} ➔ ${walletMap[destWallet] || destWallet} [${destWallet}-transfer]`,
-      amount: amt,
-      type: 'income' as const,
-      created_at: nowStr
-    }
-
-    const { data } = await supabase.from('transactions').insert([sourceTx, destTx]).select()
-    if (data && data.length >= 2) {
-      const sTx = data.find(r => r.type === 'expense')
-      const dTx = data.find(r => r.type === 'income')
-      if (sTx && dTx) {
-        const label = `Eseguito spostamento ${walletMap[sourceWallet] || sourceWallet} ➔ ${walletMap[destWallet] || destWallet} (€${amt.toFixed(2)})`
-        pushAction('add_transfer', label, { sourceId: sTx.id, destId: dTx.id }, { sourceTx: sTx, destTx: dTx })
-      }
-    }
-
+    const action = addTransfer({ source: sourceWallet, dest: destWallet, amount: amt, names: walletMap })
+    if (!await run(() => saveAction(action))) return
     setTransferAmount('')
-    setSubmitting(false)
     fetchTransactions()
   }
 
@@ -225,6 +159,7 @@ export default function WalletsPage() {
     const parsedSource = parseTransaction(sourceTx, defaultWallet)
     const parsedDest = destTx ? parseTransaction(destTx, defaultWallet) : null
 
+    setError(null)
     setEditingTransfer({ sourceTx, destTx })
     setEditSourceWallet(parsedSource.wallet)
     setEditDestWallet(parsedDest ? parsedDest.wallet : defaultWallet)
@@ -240,35 +175,15 @@ export default function WalletsPage() {
   }
 
   const handleDeleteClick = (sourceTx: Transaction, destTx?: Transaction) => {
+    setError(null)
     setConfirmDeleteTransfer({ sourceTx, destTx })
   }
 
   const executeDeleteTransfer = async () => {
     if (!confirmDeleteTransfer) return
-    const { sourceTx, destTx } = confirmDeleteTransfer
+    if (!await run(() => saveAction(deleteTransfer(confirmDeleteTransfer, walletMap, defaultWallet)))) return
     setConfirmDeleteTransfer(null)
-    setLoading(true)
-
-    const ids = [sourceTx.id]
-    if (destTx) ids.push(destTx.id)
-
-    try {
-      const { error } = await supabase.from('transactions').delete().in('id', ids)
-      if (!error) {
-        const parsedSource = parseTransaction(sourceTx, defaultWallet)
-        const parsedDest = destTx ? parseTransaction(destTx, defaultWallet) : null
-        const sourceLabel = walletMap[parsedSource.wallet] || parsedSource.wallet
-        const destLabel = parsedDest ? (walletMap[parsedDest.wallet] || parsedDest.wallet) : 'Portafoglio'
-        const label = `Eliminato spostamento ${sourceLabel} ➔ ${destLabel} (€${Number(sourceTx.amount).toFixed(2)})`
-        pushAction('delete_transfer', label, { sourceTx, destTx }, { sourceId: sourceTx.id, destId: destTx?.id })
-        fetchTransactions()
-      }
-    } catch (e) {
-      console.error(e)
-      alert("Errore durante l'eliminazione dello spostamento.")
-    } finally {
-      setLoading(false)
-    }
+    fetchTransactions()
   }
 
   const handleEditSubmit = async (e: React.FormEvent) => {
@@ -277,12 +192,12 @@ export default function WalletsPage() {
 
     const amt = parseFloat(editAmount)
     if (isNaN(amt) || amt <= 0) {
-      alert("Inserisci un importo valido.")
+      setError("Inserisci un importo valido.")
       return
     }
 
     if (editSourceWallet === editDestWallet) {
-      alert("Seleziona due portafogli differenti.")
+      setError("Seleziona due portafogli differenti.")
       return
     }
 
@@ -296,62 +211,26 @@ export default function WalletsPage() {
     }
     
     if (available < amt) {
-      alert(`Fondi insufficienti in ${walletMap[editSourceWallet] || editSourceWallet}. Disponibili: €${fmt(available)}`)
+      setError(`Fondi insufficienti in ${walletMap[editSourceWallet] || editSourceWallet}. Disponibili: €${fmt(available)}`)
       return
     }
 
-    setSubmitting(true)
-    const isoDate = new Date(editDate).toISOString()
-
-    const user = await getLocalUser(supabase)
-    const updatedSource = {
-      user_id: user?.id,
-      title: `Spostamento ${walletMap[editSourceWallet] || editSourceWallet} ➔ ${walletMap[editDestWallet] || editDestWallet} [${editSourceWallet}-transfer]`,
+    const action = editTransfer(editingTransfer, {
+      source: editSourceWallet,
+      dest: editDestWallet,
       amount: amt,
-      type: 'expense' as const,
-      created_at: isoDate
-    }
-
-    const updatedDest = {
-      user_id: user?.id,
-      title: `Spostamento ${walletMap[editSourceWallet] || editSourceWallet} ➔ ${walletMap[editDestWallet] || editDestWallet} [${editDestWallet}-transfer]`,
-      amount: amt,
-      type: 'income' as const,
-      created_at: isoDate
-    }
-
-    try {
-      const originalSourceTx = editingTransfer.sourceTx
-      const originalDestTx = editingTransfer.destTx
-
-      const { data: updatedSourceData } = await supabase.from('transactions').update(updatedSource).eq('id', editingTransfer.sourceTx.id).select()
-
-      let updatedDestDataRow = null
-      if (editingTransfer.destTx) {
-        const { data: updatedDestData } = await supabase.from('transactions').update(updatedDest).eq('id', editingTransfer.destTx.id).select()
-        if (updatedDestData) updatedDestDataRow = updatedDestData[0]
-      } else {
-        const { data: insertedDestData } = await supabase.from('transactions').insert([updatedDest]).select()
-        if (insertedDestData) updatedDestDataRow = insertedDestData[0]
-      }
-
-      if (updatedSourceData && updatedSourceData[0]) {
-        const label = `Modificato spostamento in ${walletMap[editSourceWallet] || editSourceWallet} ➔ ${walletMap[editDestWallet] || editDestWallet} (€${amt.toFixed(2)})`
-        pushAction('edit_transfer', label, { sourceTx: originalSourceTx, destTx: originalDestTx }, { sourceTx: updatedSourceData[0], destTx: updatedDestDataRow })
-      }
-
-      setEditingTransfer(null)
-      fetchTransactions()
-    } catch (err) {
-      console.error(err)
-      alert("Errore durante l'aggiornamento dello spostamento.")
-    } finally {
-      setSubmitting(false)
-    }
+      names: walletMap,
+      created_at: new Date(editDate).toISOString(),
+    })
+    if (!await run(() => saveAction(action))) return
+    setEditingTransfer(null)
+    fetchTransactions()
   }
 
   // Filter transfers for history (only show the expense/source to avoid duplicates)
   const transferHistory = transactions.filter(t => t.title.endsWith('-transfer]') && t.type === 'expense')
+
+  const anyModal = Boolean(showOnboarding || showAddWalletModal || confirmDeleteWallet || editingTransfer || confirmDeleteTransfer)
 
   const fmt = (n: number) => n.toLocaleString('it-IT', { minimumFractionDigits: 2 })
 
@@ -401,10 +280,13 @@ export default function WalletsPage() {
                 </div>
               </div>
 
+              <FormError message={error} />
+
               <div className="flex flex-col sm:flex-row gap-4 pt-4">
                 <button
                   onClick={setupPresetWallets}
-                  className="flex-1 py-4 bg-surface border border-border/20 text-fg rounded-3xl text-xs tracking-wider uppercase font-medium hover:bg-elevated t cursor-pointer"
+                  disabled={busy}
+                  className="disabled:opacity-40 flex-1 py-4 bg-surface border border-border/20 text-fg rounded-3xl text-xs tracking-wider uppercase font-medium hover:bg-elevated t cursor-pointer"
                 >
                   Configura Ora
                 </button>
@@ -427,7 +309,7 @@ export default function WalletsPage() {
           Gestione Portafogli
         </h2>
         <button
-          onClick={() => { setEditingWalletId(null); setNewWalletName(''); setNewWalletDesc(''); setShowAddWalletModal(true); }}
+          onClick={() => { setError(null); setEditingWalletId(null); setNewWalletName(''); setNewWalletDesc(''); setShowAddWalletModal(true); }}
           className="flex items-center gap-1 text-[9px] tracking-[0.2em] uppercase text-fg hover:opacity-80 transition-opacity cursor-pointer font-medium"
         >
           <Plus className="w-3.5 h-3.5" /> Aggiungi
@@ -464,7 +346,7 @@ export default function WalletsPage() {
                 <Pencil className="w-3.5 h-3.5" />
               </button>
               <button
-                onClick={() => setConfirmDeleteWallet({ id: w.id, name: w.name })}
+                onClick={() => { setError(null); setConfirmDeleteWallet({ id: w.id, name: w.name }) }}
                 className="w-7 h-7 flex items-center justify-center rounded-full bg-surface/50 text-muted hover:text-expense t cursor-pointer"
               >
                 <Trash2 className="w-3.5 h-3.5" />
@@ -541,13 +423,15 @@ export default function WalletsPage() {
             />
           </div>
 
+          {!anyModal && <FormError message={error} />}
+
           {/* Submit */}
           <button
             type="submit"
-            disabled={submitting || !transferAmount || sourceWallet === destWallet}
+            disabled={busy || !transferAmount || sourceWallet === destWallet}
             className="w-full py-3 bg-fg text-bg text-xs tracking-wider uppercase font-semibold rounded-full t cursor-pointer disabled:opacity-40 flex items-center justify-center gap-2"
           >
-            {submitting ? 'Elaborazione...' : 'Conferma Trasferimento'}
+            {busy ? 'Elaborazione...' : 'Conferma Trasferimento'}
             <ArrowRight className="w-3.5 h-3.5" strokeWidth={2} />
           </button>
         </form>
@@ -578,9 +462,7 @@ export default function WalletsPage() {
           <div className="divide-y divide-border/5">
             {transferHistory.map((t) => {
               const parsed = parseTransaction(t, defaultWallet)
-              const counterpart = transactions.find(
-                u => u.created_at === t.created_at && u.id !== t.id && u.title.endsWith('-transfer]')
-              )
+              const counterpart = findTransferDestination(t, transactions)
               const destWalletType = counterpart ? parseTransaction(counterpart, defaultWallet).wallet : null
 
               return (
@@ -758,6 +640,8 @@ export default function WalletsPage() {
                   />
                 </div>
 
+                <FormError message={error} />
+
                 {/* Action buttons */}
                 <div className="flex gap-3 pt-2">
                   <button
@@ -769,10 +653,10 @@ export default function WalletsPage() {
                   </button>
                   <button
                     type="submit"
-                    disabled={submitting || !editAmount || editSourceWallet === editDestWallet}
+                    disabled={busy || !editAmount || editSourceWallet === editDestWallet}
                     className="flex-1 py-3 bg-fg text-bg text-xs tracking-wider uppercase font-semibold rounded-full t cursor-pointer disabled:opacity-40"
                   >
-                    {submitting ? 'Salvataggio...' : 'Salva Modifiche'}
+                    {busy ? 'Salvataggio...' : 'Salva Modifiche'}
                   </button>
                 </div>
               </form>
@@ -813,6 +697,8 @@ export default function WalletsPage() {
                 </p>
               </div>
 
+              <FormError message={error} />
+
               <div className="flex gap-3">
                 <button
                   onClick={() => setConfirmDeleteTransfer(null)}
@@ -822,7 +708,8 @@ export default function WalletsPage() {
                 </button>
                 <button
                   onClick={executeDeleteTransfer}
-                  className="flex-1 py-2.5 bg-expense text-bg text-xs tracking-wider uppercase font-semibold rounded-full hover:bg-expense/90 t cursor-pointer"
+                  disabled={busy}
+                  className="disabled:opacity-40 flex-1 py-2.5 bg-expense text-bg text-xs tracking-wider uppercase font-semibold rounded-full hover:bg-expense/90 t cursor-pointer"
                 >
                   Elimina
                 </button>
@@ -839,10 +726,12 @@ export default function WalletsPage() {
             <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={() => setConfirmDeleteWallet(null)} className="absolute inset-0 bg-bg/80 backdrop-blur-sm" />
             <motion.div initial={{ opacity: 0, scale: 0.95, y: 10 }} animate={{ opacity: 1, scale: 1, y: 0 }} exit={{ opacity: 0, scale: 0.95, y: 10 }} className="relative w-full max-w-md card p-6 bg-surface/90 border border-border/40 shadow-2xl space-y-6 text-center">
               <h3 className="text-base font-light text-fg">Elimina {confirmDeleteWallet.name}?</h3>
-              <p className="text-xs text-muted font-light">Eliminando questo portafoglio, eliminerai anche tutte le transazioni associate.</p>
+              <p className="text-xs text-muted font-light">Eliminando questo portafoglio, eliminerai anche tutte le transazioni associate. Puoi annullare dal Registro.</p>
+              <FormError message={error} />
+
               <div className="flex gap-3">
                 <button onClick={() => setConfirmDeleteWallet(null)} className="flex-1 py-2.5 border border-border/20 text-muted hover:text-fg text-xs uppercase rounded-full cursor-pointer">Annulla</button>
-                <button onClick={handleDeleteWallet} className="flex-1 py-2.5 bg-expense text-bg text-xs uppercase rounded-full hover:opacity-90 cursor-pointer">Elimina</button>
+                <button onClick={handleDeleteWallet} disabled={busy} className="disabled:opacity-40 flex-1 py-2.5 bg-expense text-bg text-xs uppercase rounded-full hover:opacity-90 cursor-pointer">Elimina</button>
               </div>
             </motion.div>
           </div>
@@ -912,6 +801,8 @@ export default function WalletsPage() {
                   />
                 </div>
 
+                <FormError message={error} />
+
                 <div className="flex gap-3 pt-2">
                   <button
                     type="button"
@@ -922,10 +813,10 @@ export default function WalletsPage() {
                   </button>
                   <button
                     type="submit"
-                    disabled={addingWallet || !newWalletName.trim()}
+                    disabled={busy || !newWalletName.trim()}
                     className="flex-1 py-3 bg-fg text-bg text-xs tracking-wider uppercase font-semibold rounded-full t cursor-pointer disabled:opacity-40"
                   >
-                    {addingWallet ? 'Salvataggio...' : (editingWalletId ? 'Salva' : 'Crea')}
+                    {busy ? 'Salvataggio...' : (editingWalletId ? 'Salva' : 'Crea')}
                   </button>
                 </div>
               </form>

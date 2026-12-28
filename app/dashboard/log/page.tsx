@@ -3,23 +3,34 @@
 import { useEffect, useState, useCallback } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { RotateCcw, Edit2, CheckCircle2, XCircle, Info, Ban } from 'lucide-react'
-import { getHistory, revertToPoint, TrackedAction } from '@/lib/actionsTracker'
+import { getHistory, restoreTo, type HistoryEntry } from '@/lib/ledger/client'
+import { useLedgerAction } from '@/lib/ledger/useLedgerAction'
+import FormError from '@/components/FormError'
+import { useTransactions } from '@/components/TransactionsContext'
 import TransactionForm from '@/components/TransactionForm'
 import { Transaction } from '@/lib/supabase'
 
 export default function LogPage() {
-  const [history, setHistory] = useState<TrackedAction[]>([])
+  const [history, setHistory] = useState<HistoryEntry[]>([])
+  const { transactions, upsertTransaction } = useTransactions()
   const [loading, setLoading] = useState(true)
-  const [revertingId, setRevertingId] = useState<string | null>(null)
+  const [loadFailed, setLoadFailed] = useState(false)
+  const { busy: restoring, error, run } = useLedgerAction()
 
   // Editing state
-  const [editingTx, setEditingTx] = useState<Partial<Transaction> | null>(null)
+  const [editingTx, setEditingTx] = useState<Transaction | null>(null)
   const [showEditForm, setShowEditForm] = useState(false)
 
   const fetchHistory = useCallback(async () => {
-    const data = await getHistory()
-    setHistory(data)
-    setLoading(false)
+    try {
+      setHistory(await getHistory())
+      setLoadFailed(false)
+    } catch (e) {
+      console.error(e)
+      setLoadFailed(true)
+    } finally {
+      setLoading(false)
+    }
   }, [])
 
   useEffect(() => {
@@ -31,33 +42,15 @@ export default function LogPage() {
   const handleRevert = async (actionId: string) => {
     if (!confirm("Sei sicuro di voler ripristinare il database allo stato successivo a questa azione? Tutte le azioni più recenti verranno annullate.")) return
     
-    setRevertingId(actionId)
-    const success = await revertToPoint(actionId)
-    setRevertingId(null)
-    if (success) {
-      alert("Ripristino completato con successo.")
-    } else {
-      alert("Errore durante il ripristino.")
-    }
+    if (await run(() => restoreTo(actionId))) alert('Ripristino completato con successo.')
   }
 
-  const handleEdit = (action: TrackedAction) => {
-    // Determine the transaction to edit based on the action data
-    // Usually undo_data contains the transaction before edit, and redo_data contains the transaction after edit (or the new one).
-    // For an edit action, redo_data is the target transaction state.
-    // Let's use redo_data as the base for the edit form if it's an add/edit action.
-    let txData = action.redo_data
-    if (!txData || !txData.id) {
-      // Try to fallback to undo_data if redo_data is missing
-      txData = action.undo_data
-    }
-
-    if (txData && txData.id) {
-      setEditingTx(txData as Partial<Transaction>)
-      setShowEditForm(true)
-    } else {
-      alert("Impossibile modificare questa azione direttamente.")
-    }
+  // The movement an entry is about, as it is now. Editing the copy stored in the
+  // history could bring back old values, and transfers have their own form.
+  const editableTransaction = (action: HistoryEntry) => {
+    const ids = [action.redo_data, action.undo_data].map(data => (data as { id?: string } | null)?.id)
+    const found = transactions.find(t => t.id === (ids[0] ?? ids[1]))
+    return found?.title.endsWith('-transfer]') ? undefined : found
   }
 
   const getTypeColor = (type: string) => {
@@ -77,12 +70,20 @@ export default function LogPage() {
         <p className="text-sm font-light text-muted">Visualizza, modifica o ripristina le tue interazioni recenti.</p>
       </div>
 
+      <FormError message={error} />
+
       <div className="card p-6 min-h-[400px]">
+        {loadFailed && (
+          <div role="alert" className="mb-6 flex items-center justify-between gap-4 rounded-3xl bg-expense/10 px-5 py-3 text-xs text-expense">
+            <span>Registro non aggiornato: caricamento non riuscito.</span>
+            <button onClick={fetchHistory} className="shrink-0 rounded-full bg-expense px-4 py-2 font-medium text-bg t cursor-pointer">Riprova</button>
+          </div>
+        )}
         {loading ? (
           <div className="flex justify-center py-12">
             <div className="w-5 h-5 border border-muted/20 border-t-muted/80 rounded-full animate-spin" />
           </div>
-        ) : history.length === 0 ? (
+        ) : history.length === 0 ? !loadFailed && (
           <div className="flex flex-col items-center justify-center py-20 text-center space-y-4">
             <Info className="w-8 h-8 text-muted/80" strokeWidth={1.5} />
             <p className="text-sm text-muted font-light">Nessuna attività registrata</p>
@@ -92,6 +93,7 @@ export default function LogPage() {
             <AnimatePresence>
               {history.map((action, i) => {
                 const isCancelled = action.is_cancelled
+                const editable = editableTransaction(action)
                 return (
                   <motion.div
                     key={action.id}
@@ -123,16 +125,18 @@ export default function LogPage() {
                         
                         {!isCancelled && (
                           <div className="flex items-center gap-2 md:opacity-0 md:group-hover:opacity-100 opacity-100 transition-opacity">
-                            <button
-                              onClick={() => handleEdit(action)}
-                              className="p-1.5 rounded-full hover:bg-elevated text-muted hover:text-fg transition-colors"
-                              title="Modifica Transazione Originaria"
-                            >
-                              <Edit2 className="w-4 h-4" strokeWidth={1.5} />
-                            </button>
+                            {editable && (
+                              <button
+                                onClick={() => { setEditingTx(editable); setShowEditForm(true) }}
+                                className="p-1.5 rounded-full hover:bg-elevated text-muted hover:text-fg transition-colors"
+                                title="Modifica Transazione Originaria"
+                              >
+                                <Edit2 className="w-4 h-4" strokeWidth={1.5} />
+                              </button>
+                            )}
                             <button
                               onClick={() => handleRevert(action.id)}
-                              disabled={revertingId !== null}
+                              disabled={restoring}
                               className="p-1.5 rounded-full hover:bg-expense/10 text-muted hover:text-expense transition-colors"
                               title="Ripristina a questo stato (Annulla azioni successive)"
                             >
@@ -157,9 +161,8 @@ export default function LogPage() {
             setShowEditForm(false)
             setEditingTx(null)
           }}
-          onSaved={fetchHistory}
-          editTransaction={editingTx as Transaction}
-          defaultType={editingTx.type as 'income' | 'expense' || 'expense'}
+          onSaved={saved => saved && upsertTransaction(saved)}
+          editTransaction={editingTx}
         />
       )}
     </div>

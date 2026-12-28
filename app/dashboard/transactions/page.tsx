@@ -8,15 +8,17 @@ import { Transaction } from '@/lib/supabase'
 import TransactionForm from '@/components/TransactionForm'
 import Calculator from '@/components/Calculator'
 import { parseTransaction, getTransactionEffect } from '@/lib/transactions'
-import { createClient } from '@/lib/supabaseClient'
 import { useWallets } from '@/components/WalletContext'
 import { useTransactions } from '@/components/TransactionsContext'
-import { pushAction } from '@/lib/actionsTracker'
+import { deleteMovement } from '@/lib/ledger/actions'
+import { saveAction } from '@/lib/ledger/client'
+import { useLedgerAction } from '@/lib/ledger/useLedgerAction'
+import FormError from '@/components/FormError'
 import { useIncrementalList } from '@/lib/useIncrementalList'
 
 export default function TransactionsPage() {
   const { wallets, walletMap, defaultWallet, hasMultipleWallets } = useWallets()
-  const supabase = createClient()
+  const { error, run } = useLedgerAction()
   const { transactions, loading, upsertTransaction, removeTransaction } = useTransactions()
   const [showForm, setShowForm] = useState(false)
   const [editTx, setEditTx] = useState<Transaction | null>(null)
@@ -45,17 +47,8 @@ export default function TransactionsPage() {
     if (!txToDelete) return
 
     removeTransaction(id)
-    const { error } = await supabase.from('transactions').delete().eq('id', id)
-    if (!error) {
-      const parsed = parseTransaction(txToDelete, defaultWallet)
-      const label = parsed.isDebt
-        ? `Eliminato debito "${parsed.cleanTitle}" (${parsed.debtInfo?.person})`
-        : `Eliminata transazione "${parsed.cleanTitle}" (€${Number(txToDelete.amount).toFixed(2)})`
-      const typeKey = parsed.isDebt ? 'delete_debt' : 'delete_transaction'
-      pushAction(typeKey, label, txToDelete, { id: txToDelete.id })
-    } else {
-      upsertTransaction(txToDelete)
-    }
+    const ok = await run(() => saveAction(deleteMovement(txToDelete)))
+    if (!ok) upsertTransaction(txToDelete)
   }
 
   const filtered = useMemo(() => transactions
@@ -180,6 +173,8 @@ export default function TransactionsPage() {
           </div>
         )}
       </div>
+      <FormError message={error} />
+
       {/* Transactions List */}
       {loading ? (
         <div className="flex justify-center py-16">

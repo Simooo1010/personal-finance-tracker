@@ -1,5 +1,5 @@
 {
-  "name": "hopeful-salk",
+  "name": "personal-finance-tracker",
   "version": "0.1.0",
   "private": true,
   "scripts": {
@@ -8,7 +8,13 @@
     "start": "next start",
     "lint": "eslint",
     "typecheck": "next typegen && tsc --noEmit",
-    "test": "vitest run"
+    "test": "vitest run --project unit",
+    "test:db": "node scripts/sandbox.mjs run npx vitest run --project db",
+    "verify": "npm run lint && npm run typecheck && npm test",
+    "sandbox": "node scripts/sandbox.mjs up",
+    "sandbox:reset": "node scripts/sandbox.mjs reset",
+    "sandbox:down": "node scripts/sandbox.mjs down",
+    "sandbox:dev": "node scripts/sandbox.mjs run npm run dev"
   },
   "dependencies": {
     "@supabase/ssr": "^0.12.0",

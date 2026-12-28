@@ -5,6 +5,7 @@ import { useRouter, useSearchParams } from 'next/navigation'
 import Link from 'next/link'
 import { motion } from 'framer-motion'
 import { createClient } from '@/lib/supabaseClient'
+import { ensureDefaultWallet } from '@/lib/wallets'
 
 export default function LoginPage() {
   return (
@@ -29,7 +30,7 @@ function LoginForm() {
     setLoading(true)
 
     const supabase = createClient()
-    const { error } = await supabase.auth.signInWithPassword({
+    const { data, error } = await supabase.auth.signInWithPassword({
       email,
       password,
     })
@@ -39,6 +40,9 @@ function LoginForm() {
       setLoading(false)
       return
     }
+
+    // Never blocks the sign-in: the next one tries again.
+    if (data.user) await ensureDefaultWallet(data.user.id).catch(console.error)
 
     router.push(next && next.startsWith('/') ? next : '/dashboard')
     router.refresh()

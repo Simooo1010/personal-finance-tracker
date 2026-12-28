@@ -1,3 +1,9 @@
+## Quick start
+
+`npm ci`, then `npm run sandbox` and `npm run sandbox:dev` for a working app on disposable data. Before pushing: `npm run verify`, `npm run test:db`, `npm run build`. [ONBOARDING.md](ONBOARDING.md) explains the code; read it before changing data code.
+
+Never run or test against the production database. Its migrations need the owner's approval each time.
+
 ## Required project context
 
 Before any task, read [instructions.md](instructions.md) and [MEMORY.md](MEMORY.md), as well as this file. Follow the delegation, GitHub sync, and verification rules there. Update project memory with verified changes and outstanding blockers before delivery.
