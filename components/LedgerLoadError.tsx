@@ -1,5 +1,6 @@
 'use client'
 
+import { ToastPill } from '@/components/ToastContext'
 import { useTransactions } from '@/components/TransactionsContext'
 import { useWallets } from '@/components/WalletContext'
 
@@ -9,14 +10,10 @@ export default function LedgerLoadError() {
   const { error: walletsError, refetchWallets } = useWallets()
   if (!transactionsError && !walletsError) return null
   return (
-    <div role="alert" className="mb-6 flex items-center justify-between gap-4 rounded-3xl bg-expense/10 px-5 py-3 text-xs text-expense">
-      <span>Dati non aggiornati: caricamento non riuscito.</span>
-      <button
-        onClick={() => { refetch(); refetchWallets() }}
-        className="shrink-0 rounded-full bg-expense px-4 py-2 font-medium text-bg t cursor-pointer"
-      >
-        Riprova
-      </button>
+    <div role="alert" className="mb-6 flex justify-center">
+      <ToastPill error action={{ label: 'Riprova', run: () => { refetch(); refetchWallets() } }}>
+        Dati non aggiornati: caricamento non riuscito.
+      </ToastPill>
     </div>
   )
 }

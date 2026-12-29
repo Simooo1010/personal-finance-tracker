@@ -37,19 +37,15 @@ function applyTheme(theme: Theme) {
 }
 
 /** Dark is the default; the choice is stored in localStorage and applied before first paint. */
-export default function ThemeToggle({ className = '' }: { className?: string }) {
+export default function ThemeToggle({ className = 'pill' }: { className?: string }) {
   const theme = useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot)
   const next: Theme = theme === 'dark' ? 'light' : 'dark'
+  const Icon = next === 'light' ? Sun : Moon
 
   return (
-    <button
-      type="button"
-      onClick={() => applyTheme(next)}
-      className={`p-3 rounded-full bg-surface border border-border/10 text-fg hover:bg-elevated transition-colors cursor-pointer ${className}`}
-      aria-label={next === 'light' ? 'Passa al tema chiaro' : 'Passa al tema scuro'}
-      title={next === 'light' ? 'Tema chiaro' : 'Tema scuro'}
-    >
-      {theme === 'dark' ? <Sun className="w-5 h-5" strokeWidth={1.5} /> : <Moon className="w-5 h-5" strokeWidth={1.5} />}
+    <button type="button" onClick={() => applyTheme(next)} className={className}>
+      <Icon className="w-5 h-5" strokeWidth={1.5} aria-hidden="true" />
+      {next === 'light' ? 'Tema chiaro' : 'Tema scuro'}
     </button>
   )
 }

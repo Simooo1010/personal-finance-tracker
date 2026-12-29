@@ -172,6 +172,23 @@ export function deleteTransfer({ sourceTx, destTx }: TransferPair, names: Wallet
 }
 
 /**
+ * The action that takes back `action`, given the rows it saved. It is a new entry in the
+ * history, not a rewrite of it. Null when it cannot be expressed: some old transfers have
+ * only one half, and a transfer always needs two.
+ */
+export function inverseAction(action: LedgerAction, saved: Transaction[]): LedgerAction | null {
+  const label = `Annullato: ${action.label}`
+  const [verb, noun] = action.type.split('_')
+  if (noun === 'transfer' && (action.before.length === 1 || saved.length === 1)) return null
+  if (verb === 'add') return { type: `delete_${noun}` as LedgerAction['type'], label, before: saved, after: [] }
+  if (verb === 'delete') {
+    const after = action.before.map(({ title, amount, type, created_at }) => ({ title, amount, type, created_at }))
+    return { type: `add_${noun}` as LedgerAction['type'], label, before: [], after }
+  }
+  return { type: action.type, label, before: saved, after: action.before }
+}
+
+/**
  * The income half of a transfer. Both halves share date, amount and title text,
  * so two transfers saved at the same instant are still told apart.
  */

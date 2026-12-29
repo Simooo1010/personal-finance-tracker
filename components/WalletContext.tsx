@@ -7,6 +7,10 @@ import { type Wallet, getUserWallets } from '@/lib/wallets'
 interface WalletContextType {
   wallets: Wallet[]
   walletMap: Record<string, string> // slug -> display name
+  /** Name to show for any slug, also one whose wallet no longer exists. */
+  nameOf: (slug: string) => string
+  /** The slug is of a wallet that no longer exists. False until the wallets are loaded. */
+  isOrphan: (slug: string) => boolean
   walletSlugs: string[]
   defaultWallet: string
   hasMultipleWallets: boolean
@@ -16,9 +20,14 @@ interface WalletContextType {
   refetchWallets: () => Promise<void>
 }
 
+/** Movements whose wallet no longer exists: they still count in the total, so they must be visible. */
+export const NO_WALLET = 'Senza portafoglio'
+
 const WalletContext = createContext<WalletContextType>({
   wallets: [],
   walletMap: {},
+  nameOf: slug => slug,
+  isOrphan: () => false,
   walletSlugs: [],
   defaultWallet: 'generale',
   hasMultipleWallets: false,
@@ -62,6 +71,8 @@ export function WalletProvider({ children }: { children: ReactNode }) {
   wallets.forEach(w => { walletMap[w.slug] = w.name })
 
   const walletSlugs = wallets.map(w => w.slug)
+  const isOrphan = (slug: string) => wallets.length > 0 && !(slug in walletMap)
+  const nameOf = (slug: string) => walletMap[slug] ?? (isOrphan(slug) ? NO_WALLET : slug)
   const defaultWallet = wallets.length > 0 ? wallets[0].slug : 'generale'
   const hasMultipleWallets = wallets.length > 1
 
@@ -69,6 +80,8 @@ export function WalletProvider({ children }: { children: ReactNode }) {
     <WalletContext.Provider value={{
       wallets,
       walletMap,
+      nameOf,
+      isOrphan,
       walletSlugs,
       defaultWallet,
       hasMultipleWallets,

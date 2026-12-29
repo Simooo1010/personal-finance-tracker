@@ -2,12 +2,46 @@
 
 A running log of design decisions, newest first. A decision taken in chat is written here the same day. Each line: what was decided, why, what it replaced. The design system itself is in [`DESIGN-SYSTEM.md`](./DESIGN-SYSTEM.md).
 
+## 2026-12-29
+
+Review of the Livello screens for errors and ambiguity (same preview branch).
+
+- **The total is the sum of the wallets, always.** It used to skip transfers, so deleting a wallet that had received a transfer left the total and the wallets disagreeing. Home, the level and the balance chart now count every row; the two halves of a transfer still cancel out.
+- **Movements whose wallet no longer exists show as “Senza portafoglio”** on Home, Movimenti and Portafogli, instead of a bare slug and money missing from the tanks.
+- **Thousands are always grouped** (1.234,50). Italian formatting leaves four digits ungrouped by default. Zero has no sign.
+- **The water line in a tank sits in the nearest gap between two rows of text,** so it never crosses them. The level there is therefore approximate; the gauge on Home and the amount are exact. In a transfer the tanks hold no text and stay exact.
+- **The savings line has a dot per step and a legend above the chart.** Spending without income, or more than the income, is 0%. A step with no movements breaks the line instead of being crossed by it.
+- **Debiti uses one neutral icon.** Its arrows pointed the opposite way from the same movement in the lists. A note says that open debts count in the balance; closed ones say whether they were a credit or a debt.
+- **Clearer labels:** “Questo mese” above the Home pills, “Netto · senza spostamenti” in Movimenti, “Spese dagli altri portafogli” and “Copertura stimata” in Analisi (one wallet is called “Fuori”, so “Spesa fuori totale” read as that wallet), “Dopo lo spostamento” above the transfer tanks.
+- **Bubbles rise in the page margins only.** Behind the list one looked like an empty control.
+
 ## 2026-12-28
+
+### Livello on every screen (preview branch, not merged)
+
+- **One sheet for every operation.** Entrata, Uscita, Debito and Trasferimento share it: first the amount on a built-in keypad, then the details. Replaces separate forms and the calculator page.
+- **Every save can be undone from the toast.** Undo saves the inverse action as a new history entry, so history is never rewritten. Old transfers with only one half cannot be expressed that way and get no undo there.
+- **Same navigation for everyone:** Home, Movimenti, +, Analisi, Debiti. Attività was a second list of movements, so it now redirects to Movimenti. Portafogli opens from Home or the sidebar. A menu on Home holds theme, Portafogli and Esci; phones had no way to sign out.
+- **The full liquid is on Home only;** other pages sink into a 40 px strip. The level compares the balance with the highest of the last 90 days, counting the one the window opens with.
+- **Deleting takes two gestures:** two taps within 3 seconds, or swipe and tap. Bulk delete goes one by one, stops at the first failure and says how many were deleted.
+- **Transfer by dragging one tank onto another.** “Sposta” does the same from the keyboard.
+- **Analisi is computed by pure, tested functions** (`lib/analytics.ts`): whole days including today, bars grouped by day, week or month so a long range stays readable.
+- **“Annulla fino a qui” in the log says how many actions it undoes** and asks first. The chosen action is kept.
+- **The connector consent screen lists everything it can read,** chat, AI memory and activity log included.
+- **Deviation from the spec:** text on solid green or red follows `text-bg` instead of always black, because black on the darker light-theme fills is not readable enough.
+
+### Ledger
 
 - **A failed save is said next to the button that caused it**, in the open form, with the draft kept (`FormError`: `expense` text on a 10% tint, announced by screen readers). Replaces closing the form as if it had worked.
 - **A failed load shows a bar with “Riprova” above every section** (`LedgerLoadError`), so a missing connection is not read as a zero balance.
 - **Deleting from Attività asks for a second tap**, like Transazioni already did.
 - **The history’s edit button appears only when the movement still exists** and opens its current values. Transfers are edited from their own form.
+
+## 2026-11-16
+
+- **Livello redesign, first slice (Notion task "Integrate into app new UI # 2").** Added the liquid layer (`components/Liquid.tsx`, `lib/level.ts`), the new Home (tanks with gauges and wallet filter, month pills, level label), the floating nav with a white + circle that opens one shared transaction sheet (`TransactionSheetContext`), a white active pill in nav and sidebar, and the Flow diagram on Analisi (`components/Flow.tsx`). Reason: the spec's build order starts with the liquid layer and Home.
+- **Shadows removed, `outline` token added.** The spec bans shadows; `--shadow-card`/`--shadow-pill` are now `none`. New `--outline` (#2c2c30 dark, #c7c7cc light) is used where an outline must be seen.
+- **Deviations on purpose.** The strip on non-Home screens shows the waves at a fixed height, not the level. Flow on Analisi uses all-time totals until the period chips are built. Theme toggle stays in the Home header instead of a menu.
 
 ## 2026-10-31 (night)
 
@@ -48,5 +82,4 @@ A running log of design decisions, newest first. A decision taken in chat is wri
 
 ## Open
 
-- Move the remaining analytics amounts and the calculator to `font-display`.
 - Enforce the AI allowlist on the server routes; stop the `/dashboard/ai-chat` reload redirect.

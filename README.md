@@ -125,3 +125,7 @@ setup):** create a Custom GPT (or Apps SDK app), add an Action, and import
 `https://your-app.vercel.app/api/v1/openapi.json` as the schema. Set
 Authentication to OAuth using the same authorize/token URLs the schema
 declares; ChatGPT will walk you through the same login/consent step.
+
+## UI: "Livello"
+
+The balance is a level: `components/Liquid.tsx` draws it in full on Home and as a 40 px strip elsewhere, and `lib/level.ts` computes it from the 90-day peak. Tokens, components and rules are in `docs/DESIGN-SYSTEM.md`, the reasons in `docs/DECISIONS.md`.

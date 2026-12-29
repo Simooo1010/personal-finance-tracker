@@ -1,15 +1,14 @@
 'use client'
 
 import { useEffect, useRef, useState } from 'react'
-import { motion, AnimatePresence } from 'framer-motion'
-import { Trash2, PanelLeftClose, PanelLeftOpen } from 'lucide-react'
-import { SparkleIcon } from '@/components/SparkleIcon'
-import { Markdown } from '@/components/Markdown'
-import { useAi } from '@/components/AiContext'
-import { useAiChat, type ChatMessage } from '@/components/ai-chat/AiChatContext'
 import { useRouter } from 'next/navigation'
-import { ChatSidebar } from '@/components/ai-chat/ChatSidebar'
+import { AnimatePresence, motion } from 'framer-motion'
+import { Menu, X } from 'lucide-react'
+import { useAiChat, type ChatMessage } from '@/components/ai-chat/AiChatContext'
+import { ChatSessions } from '@/components/ai-chat/ChatSessions'
 import { Composer } from '@/components/ai-chat/Composer'
+import { useAi } from '@/components/AiContext'
+import { Markdown } from '@/components/Markdown'
 import { downloadChatExport, parseMessageContent, type ChatExport } from '@/lib/chat-export'
 
 const SUGGESTIONS = [
@@ -17,256 +16,133 @@ const SUGGESTIONS = [
   'Dammi 3 consigli per risparmiare',
   'Ho abbastanza per un acquisto da 50€?',
 ]
-
-const EXPORT_LABELS = {
-  csv: { badge: 'CSV', title: 'Tabella CSV', color: 'text-income' },
-  txt: { badge: 'TXT', title: 'Testo semplice', color: 'text-muted' },
-  html: { badge: 'HTML', title: 'Documento HTML', color: 'text-muted' },
-}
+const EXPORT_LABELS = { csv: 'Tabella CSV', txt: 'Testo semplice', html: 'Documento HTML' }
 
 function FileCard({ exp }: { exp: ChatExport }) {
-  const [downloadFailed, setDownloadFailed] = useState(false)
-  const label = EXPORT_LABELS[exp.type]
-
-  function handleDownload() {
-    setDownloadFailed(false)
+  const [failed, setFailed] = useState(false)
+  const download = () => {
+    setFailed(false)
     try {
       downloadChatExport(exp)
     } catch {
-      setDownloadFailed(true)
+      setFailed(true)
     }
   }
-
   return (
-    <div className="bg-elevated rounded-2xl mt-2 p-3">
+    <div className="tank !border mt-3 p-4">
       <div className="flex items-center justify-between gap-3">
-        <div className="flex items-center gap-3 min-w-0">
-          <div className="w-9 h-9 rounded-full bg-fg/10 flex items-center justify-center shrink-0">
-            <span className={`font-semibold text-[10px] ${label.color}`} aria-hidden="true">{label.badge}</span>
-          </div>
-          <div className="min-w-0">
-            <p className="text-xs font-medium truncate max-w-[160px] sm:max-w-[320px]">{exp.filename}</p>
-            <p className="text-[9px] text-muted tracking-wider uppercase font-light">{label.title}</p>
-          </div>
+        <div className="min-w-0">
+          <p className="text-[15px] font-medium truncate">{exp.filename}</p>
+          <p className="text-xs text-muted">{EXPORT_LABELS[exp.type]}</p>
         </div>
-        <button
-          type="button"
-          onClick={handleDownload}
-          aria-label={`Scarica ${exp.filename}`}
-          className="min-h-9 px-3 py-1.5 bg-fg text-bg rounded-full text-[10px] font-semibold hover:opacity-90 t cursor-pointer shrink-0"
-        >
-          Scarica
-        </button>
+        <button type="button" onClick={download} aria-label={`Scarica ${exp.filename}`} className="pill">Scarica</button>
       </div>
-      {exp.type === 'html' && (
-        <p className="mt-2 text-xs text-muted">Apri il file nel browser e scegli Stampa per salvarlo come PDF.</p>
-      )}
-      {downloadFailed && (
-        <p className="mt-2 text-xs text-expense" role="alert">Download non riuscito. Riprova.</p>
-      )}
+      {exp.type === 'html' && <p className="mt-2 text-xs text-muted">Apri il file nel browser e scegli Stampa per salvarlo come PDF.</p>}
+      {failed && <p className="mt-2 text-xs text-expense" role="alert">Download non riuscito. Riprova.</p>}
     </div>
   )
 }
 
-function MessageRow({ message }: { message: ChatMessage }) {
+function Message({ message }: { message: ChatMessage }) {
   if (message.role === 'user') {
-    return (
-      <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className="flex justify-end">
-        <div className="max-w-[85%] sm:max-w-[75%] bg-income/10 rounded-3xl px-4 py-2.5 text-xs sm:text-sm font-light leading-relaxed whitespace-pre-wrap">
-          {message.content}
-        </div>
-      </motion.div>
-    )
+    return <p className="ml-auto w-fit max-w-[85%] bg-surface border border-outline rounded-[26px] px-5 py-3 text-base font-light whitespace-pre-wrap [overflow-wrap:anywhere]">{message.content}</p>
   }
-
   const { cleanText, exports } = parseMessageContent(message.content)
   return (
-    <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className="w-full">
-      <div className="text-[10.5px] font-semibold tracking-wider uppercase text-income mb-1.5">Sparkle</div>
-      <div className="text-xs sm:text-sm font-light leading-relaxed max-w-none">
-        {cleanText && <Markdown>{cleanText}</Markdown>}
-        {exports.map((exp, idx) => <FileCard key={idx} exp={exp} />)}
-      </div>
-    </motion.div>
-  )
-}
-
-function StreamingRow({ text }: { text: string }) {
-  // Live-render only text that's already known to be safe (the server-side
-  // filter withholds json:memory/json:export fences from ever streaming in),
-  // so this never needs to guess at unfinished markdown/JSON mid-token.
-  return (
-    <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className="w-full">
-      <div className="text-[10.5px] font-semibold tracking-wider uppercase text-income mb-1.5">Sparkle</div>
-      <div className="text-xs sm:text-sm font-light leading-relaxed">
-        {text ? (
-          <span>
-            <Markdown>{text}</Markdown>
-          </span>
-        ) : (
-          <span className="inline-flex items-center gap-1 text-muted">
-            <span className="w-1.5 h-1.5 rounded-full bg-income animate-bounce [animation-delay:-0.3s]" />
-            <span className="w-1.5 h-1.5 rounded-full bg-income animate-bounce [animation-delay:-0.15s]" />
-            <span className="w-1.5 h-1.5 rounded-full bg-income animate-bounce" />
-          </span>
-        )}
-      </div>
-    </motion.div>
+    <div>
+      {cleanText && <Markdown>{cleanText}</Markdown>}
+      {exports.map((exp, i) => <FileCard key={i} exp={exp} />)}
+    </div>
   )
 }
 
 export default function AiChatPage() {
-  const { isAiEnabled } = useAi()
+  const { isAiEnabled, loading } = useAi()
   const router = useRouter()
-  const {
-    activeSessionId, sessions, getMessages, getStream, isStreaming,
-    getError, clearError, sendMessage, stopStreaming, deleteSession, renameSession,
-  } = useAiChat()
-
-  const [isSidebarOpen, setIsSidebarOpen] = useState(true)
-  const [editingTitle, setEditingTitle] = useState(false)
-  const [titleDraft, setTitleDraft] = useState('')
+  const { activeSessionId, sessions, getMessages, getStream, isStreaming, getError, clearError, sendMessage, stopStreaming } = useAiChat()
+  const [listOpen, setListOpen] = useState(false)
   const bottomRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
-    if (isAiEnabled === false) router.push('/dashboard')
-  }, [isAiEnabled, router])
+    if (!loading && !isAiEnabled) router.replace('/dashboard')
+  }, [loading, isAiEnabled, router])
 
   const messages = getMessages(activeSessionId)
   const stream = getStream(activeSessionId)
-  const streaming = isStreaming(activeSessionId)
   const error = getError(activeSessionId)
-  const activeSession = sessions.find(s => s.id === activeSessionId)
+  const title = sessions.find(s => s.id === activeSessionId)?.title ?? 'Nuova chat'
 
   useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: 'smooth' })
+    bottomRef.current?.scrollIntoView({ block: 'end' })
   }, [messages.length, stream?.text])
 
-  if (isAiEnabled === false) return null
+  useEffect(() => {
+    if (!listOpen) return
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setListOpen(false) }
+    document.addEventListener('keydown', onKey)
+    return () => document.removeEventListener('keydown', onKey)
+  }, [listOpen])
 
-  const showEmpty = messages.length === 0 && !stream && !error
-
-  const handleDeleteCurrent = async () => {
-    if (!activeSessionId) return
-    if (!confirm('Sei sicuro di voler eliminare questa conversazione?')) return
-    const result = await deleteSession(activeSessionId)
-    if (!result.ok && result.reason) alert(result.reason)
-  }
+  if (!isAiEnabled) return null
 
   return (
-    <div className="relative flex h-[calc(100vh-100px)] w-full overflow-hidden bg-bg rounded-3xl 2xl:max-w-5xl 2xl:mx-auto">
-      {/* Mobile backdrop — tap outside sidebar to close it */}
-      {isSidebarOpen && (
-        <div
-          className="fixed inset-0 z-10 bg-black/40 sm:hidden"
-          onClick={() => setIsSidebarOpen(false)}
-          aria-hidden="true"
-        />
-      )}
-      <ChatSidebar isOpen={isSidebarOpen} onClose={() => setIsSidebarOpen(false)} />
-
-      <div className="flex-1 flex flex-col h-full min-w-0">
-        {/* Top bar */}
-        <div className="flex items-center justify-between px-4 py-3.5 shrink-0">
-          <div className="flex items-center gap-2 min-w-0">
-            <button
-              onClick={() => setIsSidebarOpen(prev => !prev)}
-              className="p-2 hover:bg-elevated/60 text-muted hover:text-fg rounded-full t cursor-pointer shrink-0"
-              title={isSidebarOpen ? 'Nascondi barra laterale' : 'Mostra barra laterale'}
-            >
-              {isSidebarOpen ? <PanelLeftClose className="w-4 h-4" /> : <PanelLeftOpen className="w-4 h-4" />}
-            </button>
-
-            {editingTitle && activeSessionId ? (
-              <form
-                onSubmit={(e) => { e.preventDefault(); renameSession(activeSessionId, titleDraft); setEditingTitle(false) }}
-                className="min-w-0"
-              >
-                <input
-                  autoFocus
-                  value={titleDraft}
-                  onChange={(e) => setTitleDraft(e.target.value)}
-                  onBlur={() => setEditingTitle(false)}
-                  className="bg-elevated rounded-full px-3 py-1 text-sm font-medium focus:outline-none min-w-0"
-                />
-              </form>
-            ) : (
-              <h1
-                className="text-sm font-medium tracking-tight truncate cursor-text px-1"
-                onClick={() => {
-                  if (!activeSession) return
-                  setTitleDraft(activeSession.title)
-                  setEditingTitle(true)
-                }}
-              >
-                {activeSession ? activeSession.title : 'Nuova Chat'}
-              </h1>
-            )}
+    // The page itself does not scroll: messages do, above the composer and the nav.
+    <div className="h-[calc(100dvh-16px)] pb-28 lg:h-[calc(100dvh-32px)] lg:pb-14 lg:grid lg:grid-cols-[260px_minmax(0,1fr)] lg:gap-x-10">
+      <aside className="hidden lg:block overflow-y-auto scrollbar-none" aria-label="Conversazioni"><ChatSessions onPick={() => {}} /></aside>
+      <AnimatePresence>
+        {listOpen && (
+          <div className="fixed inset-0 z-50 lg:hidden">
+            <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="absolute inset-0 bg-black/70" onClick={() => setListOpen(false)} aria-hidden="true" />
+            <motion.div role="dialog" aria-modal="true" aria-label="Conversazioni" initial={{ x: '-100%' }} animate={{ x: 0 }} exit={{ x: '-100%' }}
+              transition={{ duration: 0.28, ease: [0.2, 0.8, 0.2, 1] }}
+              className="absolute inset-y-0 left-0 w-[min(320px,86vw)] bg-elevated rounded-r-[36px] p-5 pt-[max(env(safe-area-inset-top),20px)] overflow-y-auto scrollbar-none">
+              <div className="flex items-center justify-between mb-4">
+                <h2 className="caps">Conversazioni</h2>
+                <button type="button" autoFocus className="circle" aria-label="Chiudi" onClick={() => setListOpen(false)}><X className="w-4 h-4" strokeWidth={1.5} /></button>
+              </div>
+              <ChatSessions onPick={() => setListOpen(false)} />
+            </motion.div>
           </div>
+        )}
+      </AnimatePresence>
 
-          {activeSessionId && (
-            <button
-              onClick={handleDeleteCurrent}
-              className="p-2 hover:bg-elevated/60 text-muted hover:text-expense rounded-full t cursor-pointer shrink-0"
-              title="Elimina Chat Corrente"
-            >
-              <Trash2 className="w-4 h-4" strokeWidth={1.5} />
-            </button>
-          )}
-        </div>
+      <div className="h-full min-h-0 flex flex-col max-w-3xl w-full">
+        <header className="flex items-center gap-3 pb-3 shrink-0">
+          <button type="button" className="circle lg:hidden" aria-label="Conversazioni" onClick={() => setListOpen(true)}><Menu className="w-5 h-5" strokeWidth={1.5} /></button>
+          <h1 className="font-semibold truncate">{title}</h1>
+        </header>
 
-        {/* Thread */}
-        <div className="flex-1 overflow-y-auto scrollbar-none">
-          {showEmpty ? (
-            <div className="h-full flex flex-col items-center justify-center text-center gap-4 px-6 max-w-md mx-auto">
-              <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-fg to-income flex items-center justify-center">
-                <SparkleIcon className="w-6 h-6 text-bg" />
+        <div className="flex-1 min-h-0 overflow-y-auto scrollbar-none" aria-live="polite">
+          {messages.length === 0 && !stream && !error ? (
+            <div className="h-full flex flex-col justify-center gap-5">
+              <div className="space-y-2">
+                <h2 className="page-title">Ciao, sono Sparkle</h2>
+                <p className="text-[15px] text-muted">Chiedimi del tuo budget, delle spese recenti o di un consiglio per risparmiare.</p>
               </div>
-              <div>
-                <h2 className="text-lg font-semibold tracking-tight mb-1.5">Ciao, sono Sparkle</h2>
-                <p className="text-xs sm:text-sm font-light text-muted">
-                  Chiedimi del tuo budget, delle spese recenti o di un consiglio per risparmiare.
-                </p>
-              </div>
-              <div className="flex flex-wrap gap-2 justify-center mt-1">
-                {SUGGESTIONS.map(s => (
-                  <button
-                    key={s}
-                    onClick={() => sendMessage(s)}
-                    className="px-4 py-2 bg-elevated hover:bg-elevated/70 rounded-full text-xs font-light t cursor-pointer"
-                  >
-                    {s}
-                  </button>
-                ))}
+              <div className="flex flex-wrap gap-2">
+                {SUGGESTIONS.map(s => <button key={s} type="button" onClick={() => sendMessage(s)} className="pill !font-light">{s}</button>)}
               </div>
             </div>
           ) : (
-            <div className="max-w-3xl mx-auto px-4 sm:px-6 py-6 space-y-7">
-              <AnimatePresence initial={false}>
-                {messages.map((m) => <MessageRow key={m.id} message={m} />)}
-                {stream && <StreamingRow key="__stream__" text={stream.text} />}
-                {error && (
-                  <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="flex justify-center">
-                    <button
-                      onClick={() => clearError(activeSessionId)}
-                      className="text-[10px] text-expense tracking-wide uppercase px-3 py-1.5 bg-expense/10 rounded-full hover:bg-expense/15 t cursor-pointer"
-                      title="Chiudi"
-                    >
-                      Errore: {error} ✕
-                    </button>
-                  </motion.div>
-                )}
-              </AnimatePresence>
+            <div className="py-4 space-y-7">
+              {messages.map(m => <Message key={m.id} message={m} />)}
+              {/* Only text already known to be safe streams in: the server withholds json fences. */}
+              {stream && (stream.text ? <Markdown>{stream.text}</Markdown> : (
+                <p className="flex gap-1.5 h-6 items-center" role="status" aria-label="Risposta in corso">
+                  {[0, 0.2, 0.4].map(delay => <span key={delay} className="wait-bubble" style={{ animationDelay: `${delay}s` }} />)}
+                </p>
+              ))}
+              {error && (
+                <p role="alert" className="flex items-center gap-3 text-[13px] text-expense">
+                  <span>Errore: {error}</span>
+                  <button type="button" className="pill" onClick={() => clearError(activeSessionId)}>Chiudi</button>
+                </p>
+              )}
               <div ref={bottomRef} />
             </div>
           )}
         </div>
-
-        <Composer
-          streaming={streaming}
-          onSend={(text) => sendMessage(text)}
-          onStop={() => stopStreaming(activeSessionId)}
-        />
+        <Composer streaming={isStreaming(activeSessionId)} onSend={sendMessage} onStop={() => stopStreaming(activeSessionId)} />
       </div>
     </div>
   )

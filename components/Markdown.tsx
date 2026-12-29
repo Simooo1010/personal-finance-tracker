@@ -21,6 +21,29 @@ const sanitizeSchema = {
   },
 }
 
+const MONEY = /(?:[+−-]\s?)?€\s?\d[\d.,]*\d|(?:[+−-]\s?)?€\s?\d|(?:[+−-]\s?)?\d(?:[\d.,]*\d)?\s?€/g
+
+type Node = { type: string; tagName?: string; value?: string; properties?: Record<string, unknown>; children?: Node[] }
+
+/** Sets money amounts in the money face. Runs after the sanitizer, on text only. */
+function rehypeMoney() {
+  const walk = (node: Node) => {
+    if (!node.children || node.tagName === 'code') return
+    node.children = node.children.flatMap(child => {
+      if (child.type !== 'text' || !child.value) { walk(child); return [child] }
+      const parts: Node[] = []
+      let from = 0
+      for (const match of child.value.matchAll(MONEY)) {
+        if (match.index > from) parts.push({ type: 'text', value: child.value.slice(from, match.index) })
+        parts.push({ type: 'element', tagName: 'span', properties: { className: ['money'] }, children: [{ type: 'text', value: match[0] }] })
+        from = match.index + match[0].length
+      }
+      return from === 0 ? [child] : [...parts, { type: 'text', value: child.value.slice(from) }]
+    })
+  }
+  return walk
+}
+
 function CodeBlock({ className, children }: { className?: string; children: string }) {
   const [copied, setCopied] = useState(false)
   const language = /language-(\w+)/.exec(className || '')?.[1] || 'testo'
@@ -59,10 +82,10 @@ export function Markdown({ children }: { children: string }) {
   if (!children) return null
 
   return (
-    <div className="markdown-body">
+    <div className="text-base font-light leading-[1.55]">
       <ReactMarkdown
         remarkPlugins={[remarkGfm, remarkBreaks]}
-        rehypePlugins={[[rehypeSanitize, sanitizeSchema]]}
+        rehypePlugins={[[rehypeSanitize, sanitizeSchema], rehypeMoney]}
         components={{
           h1: ({ children }) => <h1 className="text-xl font-semibold mt-5 mb-2.5 first:mt-0 tracking-tight">{children}</h1>,
           h2: ({ children }) => <h2 className="text-lg font-semibold mt-5 mb-2 first:mt-0 tracking-tight">{children}</h2>,
@@ -70,10 +93,10 @@ export function Markdown({ children }: { children: string }) {
           h4: ({ children }) => <h4 className="text-sm font-semibold mt-3 mb-1 first:mt-0">{children}</h4>,
           h5: ({ children }) => <h5 className="text-xs font-semibold mt-2.5 mb-1 first:mt-0 uppercase tracking-wide text-muted">{children}</h5>,
           h6: ({ children }) => <h6 className="text-xs font-semibold mt-2 mb-1 first:mt-0 uppercase tracking-wide text-muted">{children}</h6>,
-          p: ({ children }) => <p className="mb-2.5 last:mb-0 leading-relaxed">{children}</p>,
+          p: ({ children }) => <p className="mb-3 last:mb-0">{children}</p>,
           ul: ({ children }) => <ul className="mb-2.5 last:mb-0 pl-5 space-y-1 list-disc">{children}</ul>,
           ol: ({ children }) => <ol className="mb-2.5 last:mb-0 pl-5 space-y-1 list-decimal">{children}</ol>,
-          li: ({ children }) => <li className="leading-relaxed">{children}</li>,
+          li: ({ children }) => <li>{children}</li>,
           strong: ({ children }) => <strong className="font-semibold text-fg">{children}</strong>,
           a: ({ href, children }) => (
             <a href={href} target="_blank" rel="noopener noreferrer" className="text-income underline decoration-income/40 hover:decoration-income">
