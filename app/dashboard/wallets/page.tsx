@@ -12,7 +12,7 @@ import { useOperation } from '@/components/OperationContext'
 import Sheet from '@/components/Sheet'
 import { useToast } from '@/components/ToastContext'
 import { useTransactions } from '@/components/TransactionsContext'
-import { useWallets } from '@/components/WalletContext'
+import { NO_WALLET, useWallets } from '@/components/WalletContext'
 import { TallTank, largestBalance } from '@/components/WalletTank'
 import { fmt, shortDay } from '@/lib/format'
 import { deleteTransfer, findTransferDestination } from '@/lib/ledger/actions'
@@ -40,7 +40,7 @@ async function createForUser(wallets: NewWallet[]) {
 }
 
 export default function WalletsPage() {
-  const { wallets, walletMap, walletSlugs, defaultWallet, hasMultipleWallets, loading: walletsLoading, refetchWallets } = useWallets()
+  const { wallets, walletMap, nameOf, isOrphan, walletSlugs, defaultWallet, hasMultipleWallets, loading: walletsLoading, refetchWallets } = useWallets()
   const { transactions, loading } = useTransactions()
   const { error, run } = useLedgerAction()
   const openOperation = useOperation()
@@ -57,6 +57,7 @@ export default function WalletsPage() {
     // One row per transfer: its outgoing half.
     return { latest, transfers: transactions.filter(t => t.type === 'expense' && t.title.endsWith('-transfer]')) }
   }, [transactions, defaultWallet])
+  const orphanSlugs = Object.keys(balances).filter(isOrphan)
   const { visible, hasMore, sentinelRef } = useIncrementalList(transfers, 'transfers')
 
   return (
@@ -80,6 +81,13 @@ export default function WalletsPage() {
               onDrop={dest => openOperation({ mode: 'new', kind: 'transfer', wallet: w.slug, dest })}
               onEdit={() => setEditing(w)} />
           ))}
+          {orphanSlugs.length > 0 && (
+            <TallTank share={0} rows={[
+              <h2 key="name" className="text-[15px] font-medium">{NO_WALLET}</h2>,
+              <Money key="amount" amount={orphanSlugs.reduce((s, slug) => s + balances[slug], 0)} intWeight={600} className="block text-[22px] leading-none" />,
+              <p key="note" className="text-xs text-muted">Operazioni di un portafoglio che non esiste più. Aprile da Movimenti per assegnarle a un altro.</p>,
+            ]} />
+          )}
           <button type="button" onClick={() => setEditing(null)}
             className="min-h-[120px] rounded-[26px] border-[1.5px] border-dashed border-outline text-muted text-[15px] flex items-center justify-center gap-2 cursor-pointer hover:text-fg">
             <Plus className="w-5 h-5" strokeWidth={1.5} aria-hidden="true" /> Aggiungi portafoglio
@@ -99,7 +107,7 @@ export default function WalletsPage() {
               const to = pair.destTx && parseTransaction(pair.destTx, defaultWallet).wallet
               return (
                 <Row key={source.id} icon={<ArrowLeftRight className="w-4 h-4 text-muted" strokeWidth={1.5} />}
-                  title={`${walletMap[from] ?? from} → ${to ? walletMap[to] ?? to : 'sconosciuto'}`}
+                  title={`${nameOf(from)} → ${to ? nameOf(to) : 'sconosciuto'}`}
                   meta={shortDay(source.created_at)} amount={fmt(Number(source.amount))}
                   onOpen={() => openOperation({ mode: 'edit-transfer', pair })}
                   onDelete={() => run(() => commit(deleteTransfer(pair, walletMap, defaultWallet), 'Spostamento eliminato'))} />
@@ -116,6 +124,10 @@ export default function WalletsPage() {
     </div>
   )
 }
+
+/** A transfer's stored title names both wallets and never fits: say which way it went. */
+const latestTitle = (t: Transaction) => !t.title.endsWith('-transfer]') ? parseTransaction(t).cleanTitle
+  : t.type === 'income' ? 'Spostamento in entrata' : 'Spostamento in uscita'
 
 /** The wallet under a point of the screen, other than the one being dragged. */
 function walletAt(x: number, y: number, except: string): string | null {
@@ -147,21 +159,19 @@ function WalletRoomTank({ wallet, balance, largest, latest, canMove, isTarget, o
       whileDrag={{ zIndex: 20 }} className="relative min-w-0"
       onDrag={e => onHover(under(e))}
       onDragEnd={e => { const dest = under(e); onHover(null); if (dest) onDrop(dest) }}>
-      <TallTank share={balance / largest} className={isTarget ? '!border-fg' : ''}>
-        <div className="flex items-start gap-3 p-4 min-h-[117px]">
-          <div className="flex-1 min-w-0 self-stretch flex flex-col justify-between">
-            <div className="min-w-0">
-              <h2 className="text-[15px] font-medium truncate">{wallet.name}</h2>
-              {wallet.description && <p className="text-xs text-muted truncate">{wallet.description}</p>}
-            </div>
-            <div>
-              <Money amount={balance} intWeight={600} className={`text-[22px] leading-none ${balance < 0 ? 'text-expense' : ''}`} />
-              <p className="text-xs text-muted truncate mt-1.5">
-                {latest ? `${parseTransaction(latest).cleanTitle} · ${shortDay(latest.created_at)}` : 'Nessun movimento'}
-              </p>
-            </div>
-          </div>
-          <div className="flex gap-2">
+      <TallTank share={balance / largest} className={`h-full ${isTarget ? '!border-fg' : ''}`}
+        rows={[
+          <div key="name">
+            <h2 className="text-[15px] font-medium truncate">{wallet.name}</h2>
+            {wallet.description && <p className="text-xs text-muted truncate">{wallet.description}</p>}
+          </div>,
+          <Money key="amount" amount={balance} intWeight={600} className={`block text-[22px] leading-none ${balance < 0 ? 'text-expense' : ''}`} />,
+          <p key="latest" className="text-xs text-muted truncate">
+            {latest ? `${latestTitle(latest)} · ${shortDay(latest.created_at)}` : 'Nessun movimento'}
+          </p>,
+        ]}
+        actions={
+          <>
             <button type="button" className="circle" onClick={onEdit} aria-label={`Modifica ${wallet.name}`}><Pencil className="w-4 h-4" strokeWidth={1.5} /></button>
             {canMove && (
               // Pointer only: "Sposta" at the top does the same from the keyboard.
@@ -169,9 +179,8 @@ function WalletRoomTank({ wallet, balance, largest, latest, canMove, isTarget, o
                 <GripVertical className="w-4 h-4" strokeWidth={1.5} />
               </span>
             )}
-          </div>
-        </div>
-      </TallTank>
+          </>
+        } />
     </motion.div>
   )
 }

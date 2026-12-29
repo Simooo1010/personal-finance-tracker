@@ -64,6 +64,10 @@ describe('balance history', () => {
     expect(balanceHistory(rows, 'main', last(7, 'days'), 'out').at(-1)!.value).toBe(20)
     expect(balanceHistory(rows, 'main', last(7, 'days'), 'main').at(-1)!.value).toBe(50)
   })
+  it('equals the wallets left after one is deleted with its half of a transfer', () => {
+    const left = rows.filter(t => !t.title.endsWith('[out-transfer]'))
+    expect(balanceHistory(left, 'main', last(7, 'days'), null).at(-1)!.value).toBe(50)
+  })
   it('thins out long ranges but keeps the last day', () => {
     const points = balanceHistory(rows, 'main', last(3, 'years'), null)
     expect(points.length).toBeLessThanOrEqual(180)

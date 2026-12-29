@@ -16,12 +16,23 @@ export default function PairedBars({ buckets }: { buckets: Bucket[] }) {
   const max = Math.max(...buckets.map(b => Math.max(b.income, b.expense)))
   if (!(max > 0)) return <NotEnoughData />
 
-  // Steps without income have no rate: the line skips them.
-  const rates = buckets.flatMap((b, i) => b.income > 0
-    ? [{ x: ((i + 0.5) / buckets.length) * 100, y: 100 - Math.min(100, Math.max(0, (1 - b.expense / b.income) * 100)) }] : [])
+  // Share of the income kept. Spending more than came in, or without income, keeps nothing: 0%.
+  // A step with no movements has no rate and breaks the line, instead of being drawn over.
+  const lines: { x: number; y: number }[][] = [[]]
+  buckets.forEach((b, i) => {
+    if (b.income + b.expense === 0) return void lines.push([])
+    const rate = b.income > 0 ? Math.max(0, 1 - b.expense / b.income) : 0
+    lines.at(-1)!.push({ x: ((i + 0.5) / buckets.length) * 100, y: 100 - rate * 100 })
+  })
+  const rates = lines.flat()
 
   return (
     <div>
+      <p className="flex flex-wrap gap-x-4 gap-y-1 mb-5 text-xs text-muted">
+        <span className="flex items-center gap-1.5"><span className="w-3 h-3 rounded-[3px] bg-income" />Entrate</span>
+        <span className="flex items-center gap-1.5"><span className="w-3 h-3 rounded-[3px] hatched" />Uscite</span>
+        {rates.length > 1 && <span className="flex items-center gap-1.5"><span className="w-4 h-[1.5px] bg-fg" />Quota risparmiata: 0% in basso, 100% in alto</span>}
+      </p>
       <div ref={scroller} className="overflow-x-auto scrollbar-none">
         <div className="relative" style={{ minWidth: buckets.length * 48 }}>
           <div className="flex">
@@ -36,23 +47,25 @@ export default function PairedBars({ buckets }: { buckets: Bucket[] }) {
                 </div>
                 <p className="text-[11px] text-muted mt-2 px-0.5 whitespace-nowrap">{b.label}</p>
                 <p className={`font-display text-[10px] font-medium tabular-nums whitespace-nowrap mt-0.5 ${b.income - b.expense < 0 ? 'text-expense' : b.income + b.expense === 0 ? 'text-muted' : 'text-income'}`}>
-                  {signed(Math.round(b.income - b.expense)).slice(0, -3)}
+                  {signed(Math.round(b.income - b.expense)).split(',')[0]}
                 </p>
               </div>
             ))}
           </div>
           {rates.length > 1 && (
             <svg viewBox="0 0 100 100" preserveAspectRatio="none" className="absolute inset-x-0 top-0 w-full pointer-events-none overflow-visible" style={{ height: HEIGHT }} aria-hidden="true">
-              <polyline points={rates.map(p => `${p.x},${p.y}`).join(' ')} fill="none" className="stroke-fg" strokeWidth="1.5" vectorEffect="non-scaling-stroke" strokeLinejoin="round" />
+              {lines.map((line, i) => line.length > 1 && (
+                <polyline key={i} points={line.map(p => `${p.x},${p.y}`).join(' ')} fill="none" className="stroke-fg" strokeWidth="1.5" vectorEffect="non-scaling-stroke" strokeLinejoin="round" />
+              ))}
             </svg>
+          )}
+          {rates.length > 1 && (
+            <div className="absolute inset-x-0 top-0 pointer-events-none" style={{ height: HEIGHT }} aria-hidden="true">
+              {rates.map(p => <span key={p.x} className="absolute w-[7px] h-[7px] -ml-[3.5px] -mt-[3.5px] rounded-full bg-fg border border-bg" style={{ left: `${p.x}%`, top: `${p.y}%` }} />)}
+            </div>
           )}
         </div>
       </div>
-      <p className="flex flex-wrap gap-x-4 gap-y-1 mt-4 text-xs text-muted">
-        <span className="flex items-center gap-1.5"><span className="w-3 h-3 rounded-[3px] bg-income" />Entrate</span>
-        <span className="flex items-center gap-1.5"><span className="w-3 h-3 rounded-[3px] hatched" />Uscite</span>
-        {rates.length > 1 && <span className="flex items-center gap-1.5"><span className="w-4 h-[1.5px] bg-fg" />Tasso di risparmio, da 0 a 100%</span>}
-      </p>
     </div>
   )
 }

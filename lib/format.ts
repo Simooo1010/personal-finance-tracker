@@ -1,9 +1,13 @@
 /** Italian money text without the euro sign: 1.234,50 */
 export const fmt = (n: number) =>
-  n.toLocaleString('it-IT', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+  // 'always': by default Italian leaves four-digit numbers ungrouped (1234,50 next to 12.345,00).
+  n.toLocaleString('it-IT', { minimumFractionDigits: 2, maximumFractionDigits: 2, useGrouping: 'always' })
 
-/** Money with an explicit direction, never colour alone: +12,00 or −12,00 */
-export const signed = (n: number) => `${n < 0 ? '−' : '+'}${fmt(Math.abs(n))}`
+/** Money with an explicit direction, never colour alone: +12,00 or −12,00. Zero has none. */
+export const signed = (n: number) => {
+  const text = fmt(Math.abs(n))
+  return text === '0,00' ? text : `${n < 0 ? '−' : '+'}${text}`
+}
 
 /** oggi, ieri, or 9 nov (with the year when it is not the current one) */
 export function shortDay(date: string | Date, now = new Date()): string {

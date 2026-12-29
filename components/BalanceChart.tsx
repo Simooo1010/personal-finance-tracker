@@ -26,7 +26,7 @@ export default function BalanceChart({ transactions, range }: { transactions: Tr
   return (
     <div>
       {hasMultipleWallets && (
-        <div className="flex gap-2 overflow-x-auto scrollbar-none pb-4" role="group" aria-label="Portafoglio">
+        <div className="flex gap-2 overflow-x-auto scrollbar-none pb-4 lg:flex-wrap" role="group" aria-label="Portafoglio">
           <button type="button" className="pill" aria-pressed={wallet === null} onClick={() => setWallet(null)}>Totale</button>
           {wallets.map(w => <button key={w.slug} type="button" className="pill" aria-pressed={wallet === w.slug} onClick={() => setWallet(w.slug)}>{w.name}</button>)}
         </div>

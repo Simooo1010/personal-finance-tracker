@@ -21,6 +21,8 @@ Every screen follows the "Livello" spec: Home, operation sheet, Movimenti, Porta
 
 In the browser on the sandbox (phone with touch, 360x640, desktop, dark and light, reduced motion): add with the calculator and a double tap, undo, cancel, offline save then retry, edit, delete by two taps, swipe and bulk, search and filters, periods, transfer by drag, insufficient funds, wallet create and delete, debt settle and reopen, restore from the log, Escape and focus. AI screens were checked with stubbed answers only.
 
+On 2026-12-29 every screen was reviewed for errors and ambiguity and the fixes are on the branch (see `docs/DECISIONS.md`).
+
 Not verified: a physical phone, real AI replies, the connector consent screen end to end, a screen reader.
 
 ## Open

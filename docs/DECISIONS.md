@@ -2,6 +2,19 @@
 
 A running log of design decisions, newest first. A decision taken in chat is written here the same day. Each line: what was decided, why, what it replaced. The design system itself is in [`DESIGN-SYSTEM.md`](./DESIGN-SYSTEM.md).
 
+## 2026-12-29
+
+Review of the Livello screens for errors and ambiguity (same preview branch).
+
+- **The total is the sum of the wallets, always.** It used to skip transfers, so deleting a wallet that had received a transfer left the total and the wallets disagreeing. Home, the level and the balance chart now count every row; the two halves of a transfer still cancel out.
+- **Movements whose wallet no longer exists show as “Senza portafoglio”** on Home, Movimenti and Portafogli, instead of a bare slug and money missing from the tanks.
+- **Thousands are always grouped** (1.234,50). Italian formatting leaves four digits ungrouped by default. Zero has no sign.
+- **The water line in a tank sits in the nearest gap between two rows of text,** so it never crosses them. The level there is therefore approximate; the gauge on Home and the amount are exact. In a transfer the tanks hold no text and stay exact.
+- **The savings line has a dot per step and a legend above the chart.** Spending without income, or more than the income, is 0%. A step with no movements breaks the line instead of being crossed by it.
+- **Debiti uses one neutral icon.** Its arrows pointed the opposite way from the same movement in the lists. A note says that open debts count in the balance; closed ones say whether they were a credit or a debt.
+- **Clearer labels:** “Questo mese” above the Home pills, “Netto · senza spostamenti” in Movimenti, “Spese dagli altri portafogli” and “Copertura stimata” in Analisi (one wallet is called “Fuori”, so “Spesa fuori totale” read as that wallet), “Dopo lo spostamento” above the transfer tanks.
+- **Bubbles rise in the page margins only.** Behind the list one looked like an empty control.
+
 ## 2026-12-28
 
 ### Livello on every screen (preview branch, not merged)

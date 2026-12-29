@@ -28,7 +28,7 @@ const HALF_YEAR: Period = { kind: 'last', count: 5, unit: 'months' }
 const UNIT_TITLES: Record<Unit, string> = { days: 'Giorni', weeks: 'Settimane', months: 'Mesi', years: 'Anni' }
 
 export default function AnalyticsPage() {
-  const { walletMap, defaultWallet } = useWallets()
+  const { nameOf: walletName, defaultWallet } = useWallets()
   const { transactions, loading } = useTransactions()
   const { isAiEnabled } = useAi()
   const [period, setPeriod] = useState<Period>(PRESETS[1][1])
@@ -51,7 +51,7 @@ export default function AnalyticsPage() {
   }, [transactions, defaultWallet, period, unit])
   const { range, summary, buckets, trend, debts } = data
   const { transfers } = summary
-  const nameOf = (slug: string | null) => (slug ? walletMap[slug] ?? slug : 'Sconosciuto')
+  const nameOf = (slug: string | null) => (slug ? walletName(slug) : 'Sconosciuto')
 
   if (showAi && isAiEnabled) return <AiAnalysisTab onBack={() => setShowAi(false)} />
 
@@ -92,7 +92,7 @@ export default function AnalyticsPage() {
           <Section title="Spese più alte">
             {summary.topExpenses.length === 0 ? <NotEnoughData /> : (
               <div className="rows">
-                {summary.topExpenses.map(t => <MovementRow key={t.id} movement={t} walletMap={walletMap} defaultWallet={defaultWallet} when={shortDay(t.created_at)} />)}
+                {summary.topExpenses.map(t => <MovementRow key={t.id} movement={t} when={shortDay(t.created_at)} />)}
               </div>
             )}
           </Section>
@@ -119,8 +119,8 @@ export default function AnalyticsPage() {
             <div className="grid grid-cols-2 gap-3 mt-3">
               <Stat label="Spostamento medio"><Money amount={transfers.average} intWeight={600} /></Stat>
               <Stat label="Spostamento massimo"><Money amount={transfers.max} intWeight={600} /></Stat>
-              <Stat label="Spesa fuori totale" note={`Fuori da ${nameOf(defaultWallet)}`}><Money amount={summary.outsideExpense} intWeight={600} /></Stat>
-              <Stat label="Copertura residua stima" note="Al ritmo di spesa del periodo">
+              <Stat label="Spese dagli altri portafogli" note={`Tutti tranne ${nameOf(defaultWallet)}`}><Money amount={summary.outsideExpense} intWeight={600} /></Stat>
+              <Stat label="Copertura stimata" note="Quanto bastano gli altri portafogli, a questo ritmo di spesa">
                 {summary.coverageDays === null ? <span className="font-sans text-base font-light text-muted">Dati insufficienti</span>
                   : <span className="font-display font-semibold">{summary.coverageDays} <span className="font-sans text-sm font-light">{summary.coverageDays === 1 ? 'giorno' : 'giorni'}</span></span>}
               </Stat>
@@ -177,8 +177,8 @@ function Breakdown({ title, items }: { title: string; items: { name: string; amo
     <div>
       <h3 className="text-[13px] font-semibold pb-1">{title}</h3>
       <div className="rows">
-        {items.map(({ name, amount }) => (
-          <div key={name} className="flex items-center gap-4 min-h-[52px]">
+        {items.map(({ name, amount }, i) => (
+          <div key={i} className="flex items-center gap-4 min-h-[52px]">
             <span className="flex-1 min-w-0 text-[15px] font-medium truncate">{name}</span>
             <span className="w-20 h-1.5 rounded-full border border-outline overflow-hidden shrink-0" aria-hidden="true">
               <span className="block h-full bg-debt" style={{ width: `${(amount / items[0].amount) * 100}%` }} />

@@ -3,6 +3,7 @@
 import { useRef, type ReactNode } from 'react'
 import { motion, useMotionValue, animate } from 'framer-motion'
 import { ArrowDown, ArrowUp, Check, Trash2 } from 'lucide-react'
+import { useWallets } from '@/components/WalletContext'
 import type { Transaction } from '@/lib/supabase'
 import { getTransactionEffect, parseTransaction } from '@/lib/transactions'
 import { signed } from '@/lib/format'
@@ -98,13 +99,12 @@ export function Row({ icon, title, meta, amount, badge, done, onOpen, expanded, 
 }
 
 /** A row for one ledger movement. Debts are marked in purple. */
-export function MovementRow({ movement, walletMap, defaultWallet, when, ...rest }: {
+export function MovementRow({ movement, when, ...rest }: {
   movement: Transaction
-  walletMap: Record<string, string>
-  defaultWallet: string
   /** Date or time shown after the wallet name. */
   when: string
 } & Pick<RowProps, 'onOpen' | 'onDelete' | 'selected'>) {
+  const { defaultWallet, nameOf } = useWallets()
   const { cleanTitle, wallet, debtInfo } = parseTransaction(movement, defaultWallet)
   const incoming = movement.type === 'income'
   const settled = debtInfo?.status === 'completed'
@@ -116,7 +116,7 @@ export function MovementRow({ movement, walletMap, defaultWallet, when, ...rest 
       {...rest}
       icon={<Arrow className={`w-4 h-4 ${incoming ? 'text-income' : 'text-expense'}`} strokeWidth={2} />}
       title={cleanTitle}
-      meta={`${walletMap[wallet] ?? wallet} · ${when}`}
+      meta={`${nameOf(wallet)} · ${when}`}
       done={settled}
       badge={debtInfo && <span className="text-[11px] text-debt shrink-0">{debtInfo.type === 'to_me' ? 'credito' : 'debito'}</span>}
       amount={<span className={settled ? '' : incoming ? 'text-income' : 'text-expense'}>{signed(value)}</span>}

@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import { Fragment, type ReactNode } from 'react'
 import Money from '@/components/Money'
 import Wave from '@/components/Wave'
 
@@ -38,26 +38,57 @@ export function MiniTank({ name, amount, largest, selected, onSelect, className 
   )
 }
 
-/** Tall tank: the liquid inside stands at the share of the largest one. Purple for debts. */
-export function TallTank({ share, tone = 'income', className = '', children }: {
+const body = (debt: boolean) => debt ? 'bg-[color-mix(in_srgb,var(--debt)_20%,var(--surface))]' : 'bg-elevated'
+
+/** Tank without text: the liquid stands exactly at `share` and follows it as it changes. */
+export function LiquidTank({ share, className = '' }: { share: number; className?: string }) {
+  return (
+    <div className={`tank relative overflow-hidden ${className}`} aria-hidden="true">
+      {share > 0 && (
+        <div className="gauge-fill absolute inset-x-0 bottom-0" style={{ height: `max(24px, ${Math.min(1, share) * 100}%)` }}>
+          <Wave />
+          <div className={`absolute inset-x-0 top-6 bottom-0 ${body(false)}`} />
+        </div>
+      )}
+    </div>
+  )
+}
+
+/**
+ * Tall tank with text: the liquid stands at the share of the largest one, moved to the nearest
+ * gap between two rows so its line never runs through the text. Purple for debts.
+ */
+export function TallTank({ share, tone = 'income', className = '', rows, actions }: {
   share: number
   tone?: 'income' | 'debt'
   className?: string
-  children: ReactNode
+  /** Top to bottom. */
+  rows: ReactNode[]
+  /** Buttons in the top right corner. */
+  actions?: ReactNode
 }) {
-  return (
-    <div className={`tank relative overflow-hidden min-h-[120px] ${tone === 'debt' ? 'wave-debt' : ''} ${className}`}>
-      {share > 0 && (
-        <div
-          className="gauge-fill absolute inset-x-0 bottom-0 pointer-events-none"
-          style={{ height: `${Math.max(16, Math.min(1, share) * 100)}%` }}
-          aria-hidden="true"
-        >
+  // Gap 0 is above the first row (full), the last one below the last row (nearly empty).
+  const level = share > 0 ? rows.length - Math.round(Math.min(1, share) * rows.length) : -1
+  const gap = (i: number) => (
+    <div className={`relative ${i === rows.length ? 'min-h-5 flex-1' : i === 0 ? 'h-6' : 'h-4'}`} aria-hidden="true">
+      {level === i && (
+        <div className="gauge-fill absolute -inset-x-4 top-1/2 -mt-3 h-[300px]">
           <Wave />
-          <div className={`absolute inset-x-0 top-6 bottom-0 ${tone === 'debt' ? 'bg-[color-mix(in_srgb,var(--debt)_20%,var(--surface))]' : 'bg-elevated'}`} />
+          <div className={`absolute inset-x-0 top-6 bottom-0 ${body(tone === 'debt')}`} />
         </div>
       )}
-      <div className="relative h-full">{children}</div>
+    </div>
+  )
+  return (
+    <div className={`tank relative overflow-hidden px-4 flex flex-col ${tone === 'debt' ? 'wave-debt' : ''} ${className}`}>
+      {rows.map((row, i) => (
+        <Fragment key={i}>
+          {gap(i)}
+          <div className={`relative min-w-0 ${actions && i === 0 ? 'pr-[104px]' : ''}`}>{row}</div>
+        </Fragment>
+      ))}
+      {gap(rows.length)}
+      {actions && <div className="absolute right-4 top-6 flex gap-2">{actions}</div>}
     </div>
   )
 }

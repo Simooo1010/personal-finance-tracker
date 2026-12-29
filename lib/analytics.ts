@@ -109,7 +109,7 @@ export function bucketFlows(transactions: Transaction[], defaultWallet: string, 
 /** Balance at the end of each day (at most `points` of them): of one wallet, or of everything. */
 export function balanceHistory(transactions: Transaction[], defaultWallet: string, range: Range, wallet: string | null, points = 180) {
   const moves = transactions
-    .filter(t => (wallet ? parseTransaction(t, defaultWallet).wallet === wallet : !isTransfer(t)))
+    .filter(t => wallet === null || parseTransaction(t, defaultWallet).wallet === wallet)
     .map(t => {
       const effect = getTransactionEffect(t, defaultWallet)
       return { at: new Date(t.created_at).getTime(), delta: effect.income - effect.expense }

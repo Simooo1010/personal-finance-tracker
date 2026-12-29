@@ -8,7 +8,7 @@ import Keypad from '@/components/Keypad'
 import Money from '@/components/Money'
 import { useTransactions } from '@/components/TransactionsContext'
 import { useWallets } from '@/components/WalletContext'
-import { MiniTank, TallTank, largestBalance } from '@/components/WalletTank'
+import { LiquidTank, MiniTank, largestBalance } from '@/components/WalletTank'
 import { formulaAmount, isCalculation, toFormula } from '@/lib/calc'
 import { fmt, toInputDate } from '@/lib/format'
 import {
@@ -55,7 +55,7 @@ function initialValues(request: OperationRequest, defaultWallet: string, slugs: 
 }
 
 export default function OperationForm({ request, onDone }: { request: OperationRequest; onDone: () => void }) {
-  const { wallets, walletMap, walletSlugs, defaultWallet, hasMultipleWallets, loading, error: walletsError } = useWallets()
+  const { wallets, walletMap, nameOf, walletSlugs, defaultWallet, hasMultipleWallets, loading, error: walletsError } = useWallets()
   const { transactions } = useTransactions()
   const { busy, error, setError, run } = useLedgerAction()
   const commit = useCommit()
@@ -100,7 +100,7 @@ export default function OperationForm({ request, onDone }: { request: OperationR
   const save = async () => {
     if (!complete || amount === null) return
     if (isTransfer && (balances[wallet] ?? 0) < amount) {
-      setError(`Fondi insufficienti in ${walletMap[wallet] ?? wallet}. Disponibili: € ${fmt(balances[wallet] ?? 0)}`)
+      setError(`Fondi insufficienti in ${nameOf(wallet)}. Disponibili: € ${fmt(balances[wallet] ?? 0)}`)
       return
     }
     // On failure the form stays open with everything the user typed.
@@ -223,15 +223,13 @@ function TransferTanks({ balances, largest, walletMap, wallet, dest, amount }: {
   const after = [[wallet, (balances[wallet] ?? 0) - amount], [dest, (balances[dest] ?? 0) + amount]] as const
   const full = Math.max(largest, after[1][1])
   return (
-    <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2" aria-label="Saldi dopo lo spostamento" role="group">
+    <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2" aria-labelledby="after-transfer" role="group">
+      <p id="after-transfer" className="caps text-muted order-first col-span-3">Dopo lo spostamento</p>
       {after.map(([slug, value], i) => (
         <div key={i} className={i === 1 ? 'order-3 min-w-0' : 'min-w-0'}>
-          <TallTank share={value / full} className="min-h-[104px]">
-            <div className="p-3.5">
-              <p className="text-[13px] font-medium text-muted truncate">{walletMap[slug] ?? '—'}</p>
-              <Money amount={value} intWeight={600} euroScale={0.75} centsScale={0.75} className={`text-sm ${value < 0 ? 'text-expense' : ''}`} />
-            </div>
-          </TallTank>
+          <p className="text-[13px] font-medium text-muted truncate">{walletMap[slug] ?? '—'}</p>
+          <LiquidTank share={value / full} className="h-[72px] my-2" />
+          <Money amount={value} intWeight={600} euroScale={0.75} centsScale={0.75} className={`text-sm ${value < 0 ? 'text-expense' : ''}`} />
         </div>
       ))}
       <ArrowRight className="order-2 w-5 h-5 text-muted" strokeWidth={1.5} aria-hidden="true" />

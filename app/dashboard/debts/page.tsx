@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useMemo, useState } from 'react'
-import { ArrowDown, ArrowUp, Check, Pencil, Plus, RotateCcw } from 'lucide-react'
+import { Check, HandCoins, Pencil, Plus, RotateCcw } from 'lucide-react'
 import ConfirmButton from '@/components/ConfirmButton'
 import FormError from '@/components/FormError'
 import ListSkeleton from '@/components/ListSkeleton'
@@ -43,7 +43,7 @@ function useSettleDates(needed: boolean): Record<string, string> {
 }
 
 export default function DebtsPage() {
-  const { walletMap, defaultWallet } = useWallets()
+  const { nameOf, defaultWallet } = useWallets()
   const { transactions, loading } = useTransactions()
   const { busy, error, run } = useLedgerAction()
   const openOperation = useOperation()
@@ -74,15 +74,14 @@ export default function DebtsPage() {
           {debts.map(({ transaction: t, debtInfo, wallet }) => {
             const done = debtInfo.status === 'completed'
             const toMe = debtInfo.type === 'to_me'
-            const Arrow = toMe ? ArrowUp : ArrowDown
             const closed = settleDates[t.id] ? `chiuso ${shortDay(settleDates[t.id])}` : 'chiuso'
             return (
               <div key={t.id}>
                 <Row
-                  icon={<Arrow className={`w-4 h-4 ${done ? 'text-muted' : 'text-debt'}`} strokeWidth={2} />}
+                  icon={<HandCoins className={`w-4 h-4 ${done ? 'text-muted' : 'text-debt'}`} strokeWidth={1.5} />}
                   title={<span className="font-medium">{debtInfo.person}</span>}
                   badge={!done && <span className="shrink-0 rounded-full border border-dashed border-debt text-debt text-[11px] px-2 py-0.5">aperto</span>}
-                  meta={`${debtInfo.desc} · ${walletMap[wallet] ?? wallet} · ${done ? closed : shortDay(t.created_at)}`}
+                  meta={`${done ? (toMe ? 'Credito · ' : 'Debito · ') : ''}${debtInfo.desc} · ${nameOf(wallet)} · ${done ? closed : shortDay(t.created_at)}`}
                   amount={<span className={done ? '' : 'text-debt'}>{fmt(Number(t.amount))}</span>}
                   done={done}
                   expanded={openId === t.id}
@@ -122,17 +121,16 @@ export default function DebtsPage() {
       <div className="max-w-3xl">
         <div className="grid grid-cols-2 gap-3">
           {([['Da ricevere', toReceive], ['Da pagare', toPay]] as const).map(([label, value]) => (
-            <TallTank key={label} tone="debt" share={value / full} className="min-h-[148px]">
-              <div className="p-4">
-                <h2 className="text-[13px] text-muted mb-2">{label}</h2>
-                <Money amount={value} intWeight={600} className="text-[clamp(14px,4.4vw,22px)] text-debt" />
-              </div>
-            </TallTank>
+            <TallTank key={label} tone="debt" share={value / full} className="min-h-[148px]" rows={[
+              <h2 key="label" className="text-[13px] text-muted">{label}</h2>,
+              <Money key="amount" amount={value} intWeight={600} className="block text-[clamp(14px,4.4vw,22px)] leading-tight text-debt" />,
+            ]} />
           ))}
         </div>
         <p className="relative z-10 -mt-[22px] w-fit mx-auto min-h-11 px-4 rounded-full border border-outline bg-bg flex items-center gap-2 text-[13px]">
           Bilancio netto <span className="amount text-debt">{signed(toReceive - toPay)}</span>
         </p>
+        <p className="mt-4 text-[13px] text-muted">Finché sono aperti contano nel saldo: il denaro prestato come uscita, quello ricevuto in prestito come entrata.</p>
       </div>
 
       <FormError message={error} />

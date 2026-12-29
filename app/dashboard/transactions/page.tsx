@@ -9,7 +9,7 @@ import { MovementRow } from '@/components/MovementRow'
 import { useOperation } from '@/components/OperationContext'
 import { useToast } from '@/components/ToastContext'
 import { useTransactions } from '@/components/TransactionsContext'
-import { useWallets } from '@/components/WalletContext'
+import { NO_WALLET, useWallets } from '@/components/WalletContext'
 import { shortDay, signed } from '@/lib/format'
 import { deleteMovement } from '@/lib/ledger/actions'
 import { saveAction } from '@/lib/ledger/client'
@@ -20,10 +20,12 @@ import { getTransactionEffect, parseTransaction } from '@/lib/transactions'
 import { useIncrementalList } from '@/lib/useIncrementalList'
 
 const TYPES = [['all', 'Tutte'], ['income', 'Entrate'], ['expense', 'Uscite']] as const
+/** Filter value for the wallets that no longer exist. Not a possible slug. */
+const ORPHANS = '?'
 const dayOf = (t: Transaction) => new Date(t.created_at).toDateString()
 
 export default function TransactionsPage() {
-  const { wallets, walletMap, defaultWallet, hasMultipleWallets } = useWallets()
+  const { wallets, isOrphan, defaultWallet, hasMultipleWallets } = useWallets()
   const { transactions, loading, applyRows } = useTransactions()
   const { busy, error, run } = useLedgerAction()
   const openOperation = useOperation()
@@ -40,8 +42,9 @@ export default function TransactionsPage() {
     const parsed = parseTransaction(t, defaultWallet)
     return parsed.cleanTitle.toLowerCase().includes(search.trim().toLowerCase())
       && (type === 'all' || t.type === type)
-      && (wallet === 'all' || parsed.wallet === wallet)
-  }), [transactions, defaultWallet, search, type, wallet])
+      && (wallet === 'all' || (wallet === ORPHANS ? !wallets.some(w => w.slug === parsed.wallet) : parsed.wallet === wallet))
+  }), [transactions, defaultWallet, wallets, search, type, wallet])
+  const hasOrphans = transactions.some(t => isOrphan(parseTransaction(t, defaultWallet).wallet))
 
   // From the whole filtered list, so a day split between two pages still shows its real net.
   const { net, dayNets } = useMemo(() => {
@@ -89,7 +92,7 @@ export default function TransactionsPage() {
       <header className="flex items-end justify-between gap-4">
         <div>
           <h1 className="page-title">Movimenti</h1>
-          <p className="text-[13px] text-muted mt-1.5">Netto della selezione <span className={`amount ${net < 0 ? 'text-expense' : 'text-income'}`}>{signed(net)}</span></p>
+          <p className="text-xs text-muted mt-1.5">Netto <span className={`amount ${net < 0 ? 'text-expense' : net > 0 ? 'text-income' : ''}`}>{signed(net)}</span> · senza spostamenti</p>
         </div>
         {filtered.length > 0 && (
           <button type="button" className="pill" onClick={() => setPicked(picked ? null : new Set())}>{picked ? 'Fine' : 'Seleziona'}</button>
@@ -102,13 +105,14 @@ export default function TransactionsPage() {
           className="flex-1 min-w-0 h-12 bg-transparent outline-none" />
       </label>
 
-      <div className="flex gap-2 overflow-x-auto scrollbar-none -mx-6 px-6 py-0.5" role="group" aria-label="Filtri">
+      <div className="flex gap-2 overflow-x-auto scrollbar-none -mx-6 px-6 py-0.5 lg:flex-wrap" role="group" aria-label="Filtri">
         {TYPES.map(([value, label]) => (
           <button key={value} type="button" className="pill" aria-pressed={type === value} onClick={() => setType(value)}>{label}</button>
         ))}
         {hasMultipleWallets && wallets.map(w => (
           <button key={w.slug} type="button" className="pill" aria-pressed={wallet === w.slug} onClick={() => setWallet(wallet === w.slug ? 'all' : w.slug)}>{w.name}</button>
         ))}
+        {hasOrphans && <button type="button" className="pill" aria-pressed={wallet === ORPHANS} onClick={() => setWallet(wallet === ORPHANS ? 'all' : ORPHANS)}>{NO_WALLET}</button>}
       </div>
 
       {!picked && <FormError message={error} />}
@@ -125,7 +129,7 @@ export default function TransactionsPage() {
               </div>
               <div className="rows">
                 {rows.map(t => (
-                  <MovementRow key={t.id} movement={t} walletMap={walletMap} defaultWallet={defaultWallet}
+                  <MovementRow key={t.id} movement={t}
                     when={new Date(t.created_at).toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' })}
                     selected={picked ? picked.has(t.id) : undefined}
                     onOpen={() => picked ? toggle(t.id) : openOperation({ mode: 'edit', movement: t })}

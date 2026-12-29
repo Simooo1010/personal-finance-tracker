@@ -50,9 +50,10 @@ export default function Liquid({ top = STRIP, className, bubbles = false, splash
         <div className="absolute inset-x-0 top-3 bottom-0 bg-elevated" />
         {bubbles && (
           <>
-            <span className="liquid-bubble" style={{ left: '18%' }} />
-            <span className="liquid-bubble" style={{ left: '52%', animationDelay: '2.4s', animationDuration: '9s' }} />
-            <span className="liquid-bubble" style={{ left: '81%', animationDelay: '4.6s', animationDuration: '6s' }} />
+            {/* In the page margins: behind the text a bubble reads as an unlabelled control. */}
+            <span className="liquid-bubble" style={{ left: '1.5%' }} />
+            <span className="liquid-bubble" style={{ left: '96%', animationDelay: '2.4s', animationDuration: '9s' }} />
+            <span className="liquid-bubble" style={{ left: '3.5%', animationDelay: '4.6s', animationDuration: '6s' }} />
           </>
         )}
         {splash && <span key={splash.id} className={`splash splash-${splash.kind}`} onAnimationEnd={() => setSplash(null)} />}

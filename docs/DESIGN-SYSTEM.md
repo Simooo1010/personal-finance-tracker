@@ -9,6 +9,7 @@ Source of truth in code: `app/globals.css` (tokens and shared classes), `app/lay
 Money is liquid. The top of Home is air, the balance is the water line, and what holds money is a tank.
 
 - **Tanks hold money, rows list things.** A wallet or a debt total is a tank (`.tank`, `WalletTank.tsx`). Movements, debts and log entries are rows with a 1px divider (`.rows`, `MovementRow.tsx`), never cards.
+- **No liquid line through text.** `TallTank` takes its text as `rows` and puts the line between them; `LiquidTank` has no text and shows the exact level.
 - **One white control per screen** (`.pill-main` or the white + in the nav). Everything else is an outlined `.pill` or `.circle`. A selected pill turns white through `aria-pressed`.
 - **Meaning of a line.** Solid is actual, hatched is money going out in charts, dashed is still open, struck through is settled or undone.
 - **No shadows and no gradients.** Depth comes from `bg`, `surface`, `elevated` and `outline`.

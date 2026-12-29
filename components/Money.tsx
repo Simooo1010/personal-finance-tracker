@@ -1,3 +1,5 @@
+import { fmt } from '@/lib/format'
+
 // Display money: whole euros heavy, cents hairline, € small.
 // The weight contrast is the signature of the numbers (see docs/DESIGN-SYSTEM.md).
 type MoneyProps = {
@@ -33,10 +35,7 @@ export default function Money({
     return <span className={`font-display ${className}`}>€—</span>
   }
 
-  // Same formatting as the pages' own fmt(), so values never change, only weight.
-  const parts = amount.toLocaleString('it-IT', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).split(',')
-  const cents = parts.pop()
-  const whole = parts.join(',')
+  const [whole, cents] = fmt(amount).split(',')
 
   return (
     <span className={`font-display tabular-nums whitespace-nowrap ${className}`}>
